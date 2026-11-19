@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from ..core.plate_postprocess import (
@@ -25,12 +26,13 @@ def postprocess_video_fused(
     vehicle_class_name: str,
     *,
     config: VietnamPostprocessConfig | None = None,
+    char_confidences: Sequence[float] | None = None,
 ) -> VideoPostprocessResult:
     """Never infer characters or call postprocessing for a track without OCR.
 
-    Video fusion has no reliably aligned per-character confidence. Passing
-    ``None`` explicitly disables the shared postprocessor's optional
-    low-confidence deletion fallback.
+    Direct callers without aligned character confidences leave
+    ``char_confidences=None``; full fusion supplies per-column confidences so
+    isolated low-confidence noise glyphs (e.g. plate screws) can be pruned.
     """
     if raw_text is None or not raw_text.strip():
         return VideoPostprocessResult("no_ocr", "no_ocr_candidates", False, None, None)
@@ -39,7 +41,7 @@ def postprocess_video_fused(
         raw_text,
         fusion_confidence,
         config=config,
-        char_confidences=None,
+        char_confidences=char_confidences,
         preferred_family=preferred_family,
     )
     family_mismatch = (

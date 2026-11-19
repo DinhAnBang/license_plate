@@ -56,21 +56,13 @@ def iter_tracked_video_frames(
     """Yield one shared vehicle-tracking result per video frame."""
 
     selected_validation = validation_config or VehicleValidationConfig()
-    tracking_defaults = VehicleTrackingConfig()
-    selected_tracking = tracking_config or replace(
-        tracking_defaults,
-        high_confidence=selected_validation.min_confidence,
-        new_track_confidence=max(
-            tracking_defaults.new_track_confidence,
-            selected_validation.min_confidence,
-        ),
-    )
-    if selected_tracking.high_confidence != selected_validation.min_confidence:
-        raise ValueError("validation min_confidence must equal tracking high_confidence")
+    selected_tracking = tracking_config or VehicleTrackingConfig()
     eligibility_validation = replace(
         selected_validation,
-        min_confidence=selected_tracking.low_confidence,
-        wide_edge_min_confidence=selected_tracking.low_confidence,
+        min_confidence=min(
+            selected_validation.min_confidence,
+            selected_tracking.low_confidence,
+        ),
     )
     with VideoReader(source) as reader:
         metadata = reader.metadata

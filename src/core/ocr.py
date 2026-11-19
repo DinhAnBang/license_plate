@@ -234,6 +234,9 @@ def _group_and_sort_characters(
             trace_out.update({"row_count": 1, "split_index": None, "candidates": []})
         return [ordered]
 
+    centers_x = np.asarray(
+        [(item.bbox[0] + item.bbox[2]) / 2.0 for item in ordered], dtype=np.float32
+    )
     centers_y = np.asarray(
         [(item.bbox[1] + item.bbox[3]) / 2.0 for item in ordered], dtype=np.float32
     )
@@ -241,59 +244,106 @@ def _group_and_sort_characters(
         [max(1.0, item.bbox[3] - item.bbox[1]) for item in ordered], dtype=np.float32
     )
     median_height = max(1.0, float(np.median(heights)))
+    origin_x = float(np.mean(centers_x))
+    origin_y = float(np.mean(centers_y))
 
-    # The old rule compared the gap between rows with the full character
-    # height.  It missed this valid two-line crop because the glyph boxes are
-    # tall and slightly tilted: the row-center gap was just below that
-    # threshold even though each row was internally tight.  Compare the
-    # candidate row centers with their own robust vertical spread instead.
+    # Search skew angles in [-35, +35] deg so tilted handheld/scooter plates do
+    # not mix upper- and lower-row characters when projected onto vertical Y.
+    # Require horizontal u-overlap between the two candidate rows so a tilted
+    # single-line plate is never split into left/right halves.
+    candidate_angles = (
+        0.0, -4.0, 4.0, -8.0, 8.0, -12.0, 12.0, -16.0, 16.0,
+        -20.0, 20.0, -24.0, 24.0, -28.0, 28.0, -32.0, 32.0, -35.0, 35.0,
+    )
     split_index: int | None = None
     split_score = float("-inf")
+    best_angle = 0.0
+    best_perm = list(range(len(ordered)))
+    best_u = centers_x - origin_x
+    best_v = centers_y - origin_y
     split_candidates: list[dict[str, float | int | bool]] = []
-    for candidate_index in range(2, len(ordered) - 1):
-        upper = centers_y[:candidate_index]
-        lower = centers_y[candidate_index:]
-        upper_center = float(np.median(upper))
-        lower_center = float(np.median(lower))
-        center_gap = lower_center - upper_center
-        boundary_gap = float(centers_y[candidate_index] - centers_y[candidate_index - 1])
-        upper_spread = float(np.median(np.abs(upper - upper_center)))
-        lower_spread = float(np.median(np.abs(lower - lower_center)))
-        row_spread = max(1.0, upper_spread, lower_spread)
-        minimum_center_gap = max(0.35 * median_height, 2.0 * row_spread)
-        accepted = center_gap >= minimum_center_gap and boundary_gap >= 0.25 * median_height
-        if trace_out is not None:
-            split_candidates.append({
-                "split_index": candidate_index,
-                "center_gap": center_gap,
-                "boundary_gap": boundary_gap,
-                "row_spread": row_spread,
-                "minimum_center_gap": minimum_center_gap,
-                "accepted": accepted,
-            })
-        if center_gap < minimum_center_gap or boundary_gap < 0.25 * median_height:
-            continue
-        score = center_gap / row_spread
-        if score > split_score:
-            split_index = candidate_index
-            split_score = score
+
+    for angle_deg in candidate_angles:
+        radians = float(np.deg2rad(angle_deg))
+        cos_a = float(np.cos(radians))
+        sin_a = float(np.sin(radians))
+        dx = centers_x - origin_x
+        dy = centers_y - origin_y
+        u_proj = cos_a * dx + sin_a * dy
+        v_proj = -sin_a * dx + cos_a * dy
+        perm = sorted(
+            range(len(ordered)),
+            key=lambda idx: (float(v_proj[idx]), float(u_proj[idx]), ordered[idx].bbox[0]),
+        )
+        v_sorted = v_proj[perm]
+        u_sorted = u_proj[perm]
+
+        for candidate_index in range(2, len(ordered) - 1):
+            upper = v_sorted[:candidate_index]
+            lower = v_sorted[candidate_index:]
+            upper_u = u_sorted[:candidate_index]
+            lower_u = u_sorted[candidate_index:]
+            u_overlap = float(
+                min(np.max(upper_u), np.max(lower_u))
+                - max(np.min(upper_u), np.min(lower_u))
+            )
+            upper_center = float(np.median(upper))
+            lower_center = float(np.median(lower))
+            center_gap = lower_center - upper_center
+            boundary_gap = float(v_sorted[candidate_index] - v_sorted[candidate_index - 1])
+            upper_spread = float(np.median(np.abs(upper - upper_center)))
+            lower_spread = float(np.median(np.abs(lower - lower_center)))
+            row_spread = max(1.0, upper_spread, lower_spread)
+            minimum_center_gap = max(0.35 * median_height, 2.0 * row_spread)
+            accepted = (
+                u_overlap > 0.0
+                and center_gap >= minimum_center_gap
+                and boundary_gap >= 0.25 * median_height
+            )
+            if trace_out is not None and angle_deg == 0.0:
+                split_candidates.append({
+                    "split_index": candidate_index,
+                    "center_gap": center_gap,
+                    "boundary_gap": boundary_gap,
+                    "row_spread": row_spread,
+                    "minimum_center_gap": minimum_center_gap,
+                    "accepted": accepted,
+                })
+            if not accepted:
+                continue
+            score = (center_gap / row_spread) - 0.002 * abs(angle_deg)
+            if score > split_score:
+                split_index = candidate_index
+                split_score = score
+                best_angle = angle_deg
+                best_perm = perm
+                best_u = u_proj
+                best_v = v_proj
 
     if split_index is None:
         groups = [ordered]
+        for group in groups:
+            group.sort(key=lambda item: (item.bbox[0] + item.bbox[2], item.bbox[0]))
     else:
-        groups = [ordered[:split_index], ordered[split_index:]]
-
-    for group in groups:
-        group.sort(key=lambda item: (item.bbox[0] + item.bbox[2], item.bbox[0]))
-    groups.sort(
-        key=lambda group: float(
-            np.mean([(item.bbox[1] + item.bbox[3]) / 2.0 for item in group])
+        upper_indices = sorted(
+            best_perm[:split_index],
+            key=lambda idx: (float(best_u[idx]), ordered[idx].bbox[0]),
         )
-    )
+        lower_indices = sorted(
+            best_perm[split_index:],
+            key=lambda idx: (float(best_u[idx]), ordered[idx].bbox[0]),
+        )
+        if float(np.mean(best_v[upper_indices])) <= float(np.mean(best_v[lower_indices])):
+            index_groups = [upper_indices, lower_indices]
+        else:
+            index_groups = [lower_indices, upper_indices]
+        groups = [[ordered[idx] for idx in group] for group in index_groups]
+
     if trace_out is not None:
         trace_out.update({
             "row_count": len(groups),
             "split_index": split_index,
+            "skew_angle_deg": best_angle if split_index is not None else 0.0,
             "median_character_height": median_height,
             "character_centers_y": [float(value) for value in centers_y],
             "candidates": split_candidates,

@@ -149,6 +149,7 @@ class FusedOCRResult:
     alignment_rows: tuple[tuple[int, str, tuple[str, ...]], ...] = ()
     alignment_reference_row: tuple[str, ...] = ()
     alignment_column_votes: tuple[AlignmentColumnVote, ...] = ()
+    char_confidences: tuple[float, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -605,6 +606,85 @@ def _confidence(
     return _clamp(confidence), mean_ocr, mean_quality
 
 
+def _exact_char_confidences(
+    winner_candidates: Sequence[OCRFusionCandidate],
+    text_length: int,
+    config: OCRFusionConfig,
+) -> tuple[float, ...] | None:
+    if text_length <= 0:
+        return None
+    matching = [
+        item
+        for item in winner_candidates
+        if item.char_confidences is not None
+        and len(item.char_confidences) == text_length
+    ]
+    if not matching:
+        return None
+    weights = [candidate_weight(item, config.include_plate_confidence) for item in matching]
+    weight_sum = sum(weights)
+    if weight_sum <= 0.0:
+        return tuple(
+            _clamp(sum(item.char_confidences[pos] for item in matching) / len(matching))  # type: ignore[index]
+            for pos in range(text_length)
+        )
+    return tuple(
+        _clamp(
+            sum(w * item.char_confidences[pos] for w, item in zip(weights, matching))  # type: ignore[index]
+            / weight_sum
+        )
+        for pos in range(text_length)
+    )
+
+
+def _alignment_consensus_and_char_confidences(
+    column_votes: Sequence[AlignmentColumnVote],
+    total_weight: float,
+) -> tuple[float, tuple[float, ...] | None]:
+    selected_columns = [col for col in column_votes if col.selected_token != GAP]
+    if not selected_columns or total_weight <= 0.0:
+        return 0.0, None
+    column_ratios: list[float] = []
+    char_confs: list[float] = []
+    all_have_char_conf = True
+    for column in selected_columns:
+        supporters = [
+            contrib
+            for contrib in column.candidate_contributions
+            if contrib.token == column.selected_token
+        ]
+        support_weight = sum(contrib.base_weight for contrib in supporters)
+        column_ratios.append(_clamp(support_weight / total_weight))
+        with_conf = [
+            contrib for contrib in supporters if contrib.char_confidence is not None
+        ]
+        if with_conf:
+            conf_weight = sum(contrib.base_weight for contrib in with_conf)
+            if conf_weight > 0.0:
+                char_confs.append(
+                    _clamp(
+                        sum(
+                            contrib.base_weight * float(contrib.char_confidence)
+                            for contrib in with_conf
+                        )
+                        / conf_weight
+                    )
+                )
+            else:
+                char_confs.append(
+                    _clamp(
+                        sum(float(contrib.char_confidence) for contrib in with_conf)
+                        / len(with_conf)
+                    )
+                )
+        else:
+            all_have_char_conf = False
+    mean_ratio = sum(column_ratios) / len(column_ratios)
+    min_ratio = min(column_ratios)
+    alignment_consensus = _clamp(0.75 * mean_ratio + 0.25 * min_ratio)
+    return alignment_consensus, (tuple(char_confs) if all_have_char_conf else None)
+
+
 def fuse_track(
     track_id: int,
     candidates: Iterable[OCRFusionCandidate | Mapping[str, Any] | Any],
@@ -664,6 +744,9 @@ def fuse_track(
             exact_votes=votes,
             mean_support_ocr_confidence=mean_ocr,
             mean_support_quality=mean_quality,
+            char_confidences=_exact_char_confidences(
+                winner_candidates, len(winner.raw_text), config
+            ),
         )
 
     if total_weight > 0.0 and consensus_ratio >= config.exact_consensus_threshold:
@@ -685,14 +768,21 @@ def fuse_track(
             exact_votes=votes,
             mean_support_ocr_confidence=mean_ocr,
             mean_support_quality=mean_quality,
+            char_confidences=_exact_char_confidences(
+                winner_candidates, len(winner.raw_text), config
+            ),
         )
 
     reference = _weighted_medoid(valid, votes, config)
     fused_text, support_count, support_frames, alignment_rows, reference_row, column_votes = _alignment_fusion(
         int(track_id), valid, reference, config
     )
+    alignment_consensus, fused_char_confidences = _alignment_consensus_and_char_confidences(
+        column_votes, total_weight
+    )
+    effective_consensus = max(consensus_ratio, alignment_consensus)
     confidence, mean_ocr, mean_quality = _confidence(
-        consensus_ratio, valid, valid_count, config
+        effective_consensus, valid, valid_count, config
     )
     return FusedOCRResult(
         track_id=int(track_id),
@@ -703,7 +793,7 @@ def fuse_track(
         valid_candidate_count=valid_count,
         total_weight=total_weight,
         winner_weight=winner.weight,
-        consensus_ratio=consensus_ratio,
+        consensus_ratio=effective_consensus,
         supporting_frames=support_frames,
         reference_text=reference,
         exact_votes=votes,
@@ -712,6 +802,7 @@ def fuse_track(
         alignment_rows=alignment_rows,
         alignment_reference_row=reference_row,
         alignment_column_votes=column_votes,
+        char_confidences=fused_char_confidences,
     )
 
 

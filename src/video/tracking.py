@@ -128,6 +128,7 @@ class VehicleTracker:
         self.max_lost_frames = max(1, round(self.fps * self.config.max_lost_seconds))
         self.kalman = KalmanFilterXYAH()
         self._tracks: dict[int, _Track] = {}
+        self._tentative: list[_Track] = []
         self._removed: dict[int, _Track] = {}
         self._next_track_id = 1
         self._last_frame = -1
@@ -145,6 +146,8 @@ class VehicleTracker:
             "second_stage_matches": 0,
             "duplicate_tracks_removed": 0,
             "duplicate_detections_suppressed": 0,
+            "tentative_candidates_created": 0,
+            "tentative_tracks_confirmed": 0,
         }
         self.history: dict[int, dict[str, object]] = {}
 
@@ -171,6 +174,22 @@ class VehicleTracker:
 
     def _record(self, track: _Track, frame_index: int, status: str) -> None:
         self.history[track.track_id]["events"].append({"frame_index": frame_index, "status": status})
+
+    def _promote_tentative(self, track: _Track, frame_index: int) -> _Track:
+        track.track_id = self._next_track_id
+        self._next_track_id += 1
+        self._tracks[track.track_id] = track
+        self.history[track.track_id] = {
+            "track_id": track.track_id,
+            "first_frame": track.first_frame,
+            "last_frame": frame_index,
+            "hits": track.hits,
+            "events": [{"frame_index": frame_index, "status": "created"}],
+            "removal_reason": None,
+        }
+        self.counters["tracks_created"] += 1
+        self.counters["tentative_tracks_confirmed"] += 1
+        return track
 
     def _create(self, detection: VehicleDetection, frame_index: int) -> _Track:
         mean, covariance = self.kalman.initiate(xyxy_to_xyah(detection.bbox))
@@ -282,6 +301,8 @@ class VehicleTracker:
 
         for track in self._tracks.values():
             track.predict(self.kalman)
+        for candidate in self._tentative:
+            candidate.predict(self.kalman)
         pool = list(sorted(self._tracks.values(), key=lambda item: item.track_id))
         high = [current[i] for i in high_indices]
         first_matches, unmatched_tracks, unmatched_high = _assign(
@@ -325,8 +346,37 @@ class VehicleTracker:
                 self.counters["tracks_removed"] += 1
                 frame_stats["tracks_removed"] += 1
 
-        for column in unmatched_high:
-            index = high_indices[column]
+        confirm_confidence = float(config.confirm_confidence)  # type: ignore[arg-type]
+        remaining_high_indices = [high_indices[column] for column in unmatched_high]
+        remaining_high = [current[index] for index in remaining_high_indices]
+        tentative_matches, _, unmatched_after_tentative = _assign(
+            self._tentative, remaining_high, config, config.second_match_cost_limit
+        )
+        next_tentative: list[_Track] = []
+        for row, column in tentative_matches:
+            candidate = self._tentative[row]
+            index = remaining_high_indices[column]
+            detection = remaining_high[column]
+            candidate.update(self.kalman, detection, frame_index)
+            if any(
+                bbox_iou(detection.bbox, item[0].detection.bbox) >= config.duplicate_iou_threshold
+                for item in assigned.values()
+            ):
+                self.counters["duplicate_detections_suppressed"] += 1
+                frame_stats["duplicate_detections_suppressed"] += 1
+                continue
+            if (
+                detection.confidence >= confirm_confidence
+                or candidate.hits >= config.confirm_hits
+            ):
+                promoted = self._promote_tentative(candidate, frame_index)
+                assigned[index] = (promoted, False)
+                frame_stats["tracks_created"] += 1
+            else:
+                next_tentative.append(candidate)
+
+        for column in unmatched_after_tentative:
+            index = remaining_high_indices[column]
             detection = current[index]
             if detection.confidence < config.new_track_confidence:
                 continue
@@ -339,9 +389,27 @@ class VehicleTracker:
                 self.counters["duplicate_detections_suppressed"] += 1
                 frame_stats["duplicate_detections_suppressed"] += 1
                 continue
-            track = self._create(detection, frame_index)
-            assigned[index] = (track, False)
-            frame_stats["tracks_created"] += 1
+            if any(
+                bbox_iou(detection.bbox, candidate.detection.bbox) >= config.duplicate_iou_threshold
+                for candidate in next_tentative
+            ):
+                self.counters["duplicate_detections_suppressed"] += 1
+                frame_stats["duplicate_detections_suppressed"] += 1
+                continue
+            if (
+                detection.confidence >= confirm_confidence
+                or config.confirm_hits <= 1
+            ):
+                track = self._create(detection, frame_index)
+                assigned[index] = (track, False)
+                frame_stats["tracks_created"] += 1
+            else:
+                mean, covariance = self.kalman.initiate(xyxy_to_xyah(detection.bbox))
+                next_tentative.append(
+                    _Track(0, detection, mean, covariance, frame_index, frame_index)
+                )
+                self.counters["tentative_candidates_created"] += 1
+        self._tentative = next_tentative
 
         removed_duplicates = self._remove_duplicate_tracks(assigned, frame_index)
         frame_stats["duplicate_tracks_removed"] = removed_duplicates

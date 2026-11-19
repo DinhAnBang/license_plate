@@ -96,8 +96,10 @@ class VehicleTrackingConfig:
     """Detection bands and matching gates; time limits are FPS aware."""
 
     low_confidence: float = 0.10
-    high_confidence: float = 0.50
-    new_track_confidence: float = 0.55
+    high_confidence: float = 0.35
+    new_track_confidence: float = 0.40
+    confirm_confidence: float | None = None
+    confirm_hits: int = 3
     max_lost_seconds: float = 0.50
     first_match_cost_limit: float = 0.83
     second_match_cost_limit: float = 0.65
@@ -113,8 +115,26 @@ class VehicleTrackingConfig:
     reidentification_min_confidence: float = 0.50
 
     def __post_init__(self) -> None:
-        if not 0 <= self.low_confidence <= self.high_confidence <= self.new_track_confidence <= 1:
-            raise ValueError("tracking confidence thresholds must satisfy low <= high <= new <= 1")
+        resolved_confirm = (
+            max(0.55, self.new_track_confidence)
+            if self.confirm_confidence is None
+            else float(self.confirm_confidence)
+        )
+        object.__setattr__(self, "confirm_confidence", resolved_confirm)
+        if not (
+            0
+            <= self.low_confidence
+            <= self.high_confidence
+            <= self.new_track_confidence
+            <= resolved_confirm
+            <= 1
+        ):
+            raise ValueError(
+                "tracking confidence thresholds must satisfy "
+                "low <= high <= new <= confirm <= 1"
+            )
+        if self.confirm_hits < 1:
+            raise ValueError("confirm_hits must be >= 1")
         if self.max_lost_seconds <= 0:
             raise ValueError("max_lost_seconds must be positive")
         if not 0 < self.first_match_cost_limit <= 1 or not 0 < self.second_match_cost_limit <= 1:
@@ -141,7 +161,7 @@ class VehicleValidationConfig:
     max_aspect_ratio: float = 12.0
     duplicate_iou_threshold: float = 0.75
     wide_edge_bbox_ratio: float = 0.98
-    wide_edge_min_confidence: float = 0.50
+    wide_edge_min_confidence: float = 0.60
 
     def __post_init__(self) -> None:
         if not 0.0 <= self.min_confidence <= 1.0:
@@ -167,7 +187,10 @@ class VideoPlateBufferConfig:
     min_quality_score: float = 0.60
     min_sharpness_score: float = 0.70
     min_crop_width: int = 40
-    min_crop_height: int = 24
+    min_crop_height: int = 18
+    fallback_top_k: int = 3
+    fallback_min_quality_score: float = 0.48
+    fallback_min_sharpness_score: float = 0.42
 
     def __post_init__(self) -> None:
         if self.top_k < 1:
@@ -180,6 +203,12 @@ class VideoPlateBufferConfig:
             raise ValueError("min_sharpness_score must be between 0 and 1")
         if self.min_crop_width < 1 or self.min_crop_height < 1:
             raise ValueError("minimum crop dimensions must be positive")
+        if self.fallback_top_k < 1:
+            raise ValueError("fallback_top_k must be positive")
+        if not 0.0 <= self.fallback_min_quality_score <= self.min_quality_score:
+            raise ValueError("fallback_min_quality_score must be in [0, min_quality_score]")
+        if not 0.0 <= self.fallback_min_sharpness_score <= self.min_sharpness_score:
+            raise ValueError("fallback_min_sharpness_score must be in [0, min_sharpness_score]")
 
 
 @dataclass(frozen=True, slots=True)

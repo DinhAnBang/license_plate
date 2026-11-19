@@ -16,6 +16,9 @@ if TYPE_CHECKING:
 
 
 
+_RELEASED_CROP = np.zeros((1, 1, 3), dtype=np.uint8)
+
+
 @dataclass(frozen=True, slots=True)
 class VideoBufferedPlate:
     candidate: VideoPlateCandidate
@@ -33,14 +36,26 @@ class VideoBufferedPlate:
         object.__setattr__(self, "crop", np.ascontiguousarray(self.crop.copy()))
 
 
+def _without_crop(item: VideoBufferedPlate) -> VideoBufferedPlate:
+    """Keep candidate and quality diagnostics while releasing unused pixels."""
+
+    lightweight = object.__new__(VideoBufferedPlate)
+    object.__setattr__(lightweight, "candidate", item.candidate)
+    object.__setattr__(lightweight, "quality", item.quality)
+    object.__setattr__(lightweight, "crop", _RELEASED_CROP)
+    return lightweight
+
+
 class VideoPlateBuffer:
-    """Keep all evidence and rebuild each track's Top-K selection."""
+    """Keep per-track evidence lazily and select Top-K crops with Tier-2 rescue."""
 
     def __init__(self, config: VideoPlateBufferConfig | None = None) -> None:
         self.config = config or VideoPlateBufferConfig()
         self._all: dict[int, list[VideoBufferedPlate]] = {}
         self._eligible: dict[int, list[VideoBufferedPlate]] = {}
+        self._fallback: dict[int, list[VideoBufferedPlate]] = {}
         self._selected: dict[int, tuple[VideoBufferedPlate, ...]] = {}
+        self._dirty: set[int] = set()
 
     @property
     def track_ids(self) -> tuple[int, ...]:
@@ -51,15 +66,24 @@ class VideoPlateBuffer:
         previous = self._all.get(track_id, ())
         if previous and item.candidate.frame_index < previous[-1].candidate.frame_index:
             raise ValueError("out-of-order plate evidence for track")
-        self._all.setdefault(track_id, []).append(item)
-        if self.rejection_reason(item) is None:
+
+        reason = self.rejection_reason(item)
+        usable_fallback = reason is None or self._is_fallback_eligible(item)
+        stored = item if usable_fallback else _without_crop(item)
+        self._all.setdefault(track_id, []).append(stored)
+        if reason is None:
             self._eligible.setdefault(track_id, []).append(item)
-        self._selected[track_id] = self._rebuild(track_id)
+        if usable_fallback:
+            self._fallback.setdefault(track_id, []).append(item)
+        self._dirty.add(track_id)
 
     def all_candidates(self, track_id: int) -> tuple[VideoBufferedPlate, ...]:
         return tuple(self._all.get(track_id, ()))
 
     def selected(self, track_id: int) -> tuple[VideoBufferedPlate, ...]:
+        if track_id in self._dirty:
+            self._selected[track_id] = self._rebuild(track_id)
+            self._dirty.discard(track_id)
         return self._selected.get(track_id, ())
 
     def eligible_count(self, track_id: int) -> int:
@@ -76,48 +100,57 @@ class VideoPlateBuffer:
             return "quality_score_too_low"
         return None
 
-    def _ranked(self, track_id: int) -> list[VideoBufferedPlate]:
-        return sorted(
-            self._eligible.get(track_id, ()),
-            key=lambda item: (
+    def _is_fallback_eligible(self, item: VideoBufferedPlate) -> bool:
+        if item.quality.width < self.config.min_crop_width:
+            return False
+        if item.quality.height < self.config.min_crop_height:
+            return False
+        if item.quality.width < item.quality.height * 0.90:
+            return False
+        return (
+            item.quality.sharpness_score >= self.config.fallback_min_sharpness_score
+            and item.quality.total_score >= self.config.fallback_min_quality_score
+        )
+
+    @staticmethod
+    def _schedule(
+        pool: list[VideoBufferedPlate],
+        *,
+        k_max: int,
+        frame_gap: int,
+    ) -> tuple[VideoBufferedPlate, ...]:
+        """Weighted interval scheduling with a K limit."""
+
+        if not pool or k_max < 1:
+            return ()
+        items = sorted(
+            pool,
+            key=lambda item: (item.candidate.frame_index, item.candidate.candidate_index),
+        )
+        frames = [item.candidate.frame_index for item in items]
+        previous = [
+            bisect_right(frames, frame - frame_gap, 0, index)
+            for index, frame in enumerate(frames)
+        ]
+        ranks = [
+            (
                 item.quality.total_score,
                 item.quality.sharpness_score,
                 item.candidate.plate_confidence,
                 item.candidate.frame_index,
                 item.candidate.candidate_index,
-            ),
-            reverse=True,
-        )
-
-    def _rebuild(self, track_id: int) -> tuple[VideoBufferedPlate, ...]:
-        # Weighted interval scheduling with a K limit. A greedy choice of a
-        # centre frame can block two good, well-separated side frames.
-        items = sorted(
-            self._eligible.get(track_id, ()),
-            key=lambda item: (item.candidate.frame_index, item.candidate.candidate_index),
-        )
-        if not items:
-            return ()
-        frames = [item.candidate.frame_index for item in items]
-        previous = [
-            bisect_right(frames, frame - self.config.min_frame_gap, 0, index)
-            for index, frame in enumerate(frames)
+            )
+            for item in items
         ]
-        rank = lambda index: (
-            items[index].quality.total_score,
-            items[index].quality.sharpness_score,
-            items[index].candidate.plate_confidence,
-            items[index].candidate.frame_index,
-            items[index].candidate.candidate_index,
-        )
+        scores = [item.quality.total_score for item in items]
 
         def objective(indices: tuple[int, ...]) -> tuple:
             return (
-                sum(items[index].quality.total_score for index in indices),
-                tuple(sorted((rank(index) for index in indices), reverse=True)),
+                sum(scores[index] for index in indices),
+                tuple(sorted((ranks[index] for index in indices), reverse=True)),
             )
 
-        k_limit = min(self.config.top_k, len(items))
+        k_limit = min(k_max, len(items))
         dp: list[list[tuple[int, ...] | None]] = [
             [None] * (k_limit + 1) for _ in range(len(items) + 1)
         ]
@@ -128,15 +161,35 @@ class VideoPlateBuffer:
                 skip = dp[count - 1][k]
                 prior = dp[previous[count - 1]][k - 1]
                 take = prior + (count - 1,) if prior is not None else None
-                dp[count][k] = max(
-                    (choice for choice in (skip, take) if choice is not None),
-                    key=objective, default=None,
-                )
+                if skip is None:
+                    dp[count][k] = take
+                elif take is None:
+                    dp[count][k] = skip
+                else:
+                    dp[count][k] = take if objective(take) >= objective(skip) else skip
         best = max(
             (choice for choice in dp[len(items)] if choice is not None),
             key=objective,
         )
-        return tuple(items[index] for index in sorted(best, key=rank, reverse=True))
+        return tuple(items[index] for index in sorted(best, key=lambda idx: ranks[idx], reverse=True))
+
+    def _rebuild(self, track_id: int) -> tuple[VideoBufferedPlate, ...]:
+        primary = self._schedule(
+            self._eligible.get(track_id, []),
+            k_max=self.config.top_k,
+            frame_gap=self.config.min_frame_gap,
+        )
+        if primary:
+            return primary
+
+        fallback_pool = self._fallback.get(track_id, [])
+        if not fallback_pool:
+            return ()
+        return self._schedule(
+            fallback_pool,
+            k_max=min(self.config.top_k, self.config.fallback_top_k),
+            frame_gap=self.config.min_frame_gap,
+        )
 
 
 __all__ = [

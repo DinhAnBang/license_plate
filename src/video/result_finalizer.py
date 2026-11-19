@@ -33,7 +33,11 @@ def finalize_video_tracks(
         fused = fused_by_track[track_id]
         raw_text = fused.raw_text if fused.valid_candidate_count else None
         post = postprocess_video_fused(
-            raw_text, fused.confidence, class_name, config=config.vietnam,
+            raw_text,
+            fused.confidence,
+            class_name,
+            config=config.vietnam,
+            char_confidences=fused.char_confidences,
         )
         normalized = post.postprocessed
         observation_count = int(plate_observations.get(track_id, 0))
