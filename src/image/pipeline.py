@@ -10,7 +10,12 @@ import cv2
 
 from .ocr_stage import run_ocr_on_image_candidates
 from .pipeline_support import _debug_ocr, _ms, _write_json
-from .renderer import draw_box as _draw_box, plate_display_label as _plate_display_label
+from .plate_rectification import PlateRectificationResult, rectify_plate_crop
+from .renderer import (
+    draw_box as _draw_box,
+    draw_quad as _draw_quad,
+    plate_display_label as _plate_display_label,
+)
 from .plate_buffer import BufferedPlateCandidate
 from .plate_ownership import TemporalPlateOwnershipResolver
 from ..core.plate_quality import crop_plate_from_frame, score_plate_quality
@@ -70,11 +75,18 @@ def run_image(
     ownership_seconds = time.perf_counter() - stage
     selected = {candidate.vehicle_index: candidate for candidate in resolution.candidates}
     image_candidates: list[BufferedPlateCandidate] = []
+    rectification_by_index: dict[int, PlateRectificationResult] = {}
+    rectification_seconds = 0.0
     quality_seconds = 0.0
     for plate in resolution.candidates:
         crop = crop_plate_from_frame(image, plate.plate_bbox)
         if crop is None:
             continue
+        stage = time.perf_counter()
+        rectification = rectify_plate_crop(crop, plate.plate_class_name)
+        rectification_seconds += time.perf_counter() - stage
+        rectification_by_index[plate.vehicle_index] = rectification
+        crop = rectification.crop
         stage = time.perf_counter()
         quality = score_plate_quality(crop, plate.plate_confidence, self.config.image.quality)
         quality_seconds += time.perf_counter() - stage
@@ -117,9 +129,33 @@ def run_image(
         row["vehicle"]["bbox_xyxy"] = list(vehicle.bbox)
         row["vehicle"]["confidence"] = round(vehicle.confidence, 6)
         row["evidence"]["fusion_method"] = "single_image" if ocr else None
+        rectification = rectification_by_index.get(index)
+        global_quad = None
+        if rectification and rectification.quad and plate:
+            x_offset, y_offset = plate.plate_bbox[:2]
+            global_quad = [
+                [point[0] + x_offset, point[1] + y_offset]
+                for point in rectification.quad
+            ]
         if detailed:
             row["debug"] = {
                 "ocr": _debug_ocr(ocr) if ocr else None,
+                "rectification": (
+                    {
+                        "applied": rectification.applied,
+                        "method": rectification.method,
+                        "score": round(rectification.score, 6),
+                        "rotation_deg": round(rectification.rotation_deg, 3),
+                        "shear_deg": round(rectification.shear_deg, 3),
+                        "perspective_asymmetry": round(rectification.perspective_asymmetry, 4),
+                        "quad_xy_crop": [list(point) for point in rectification.quad]
+                        if rectification.quad
+                        else None,
+                        "quad_xy_frame": global_quad,
+                    }
+                    if rectification
+                    else None
+                ),
                 "corrections": [
                     {"index": c.index, "from": c.from_char, "to": c.to_char, "reason": c.reason}
                     for c in normalized.corrections
@@ -139,6 +175,14 @@ def run_image(
                 plate_labels.get(plate.vehicle_index, "unreadable"),
                 (0, 0, 255),
             )
+            rectification = rectification_by_index.get(plate.vehicle_index)
+            if rectification and rectification.applied and rectification.quad:
+                x_offset, y_offset = plate.plate_bbox[:2]
+                global_quad = tuple(
+                    (point[0] + x_offset, point[1] + y_offset)
+                    for point in rectification.quad
+                )
+                _draw_quad(annotated, global_quad, (255, 0, 255))
     plate_calls = self.plate_detector.detect_call_count - plate_calls_before
     ocr_calls = self.ocr_engine.inference_count - ocr_calls_before
     ocr_ms = self.ocr_engine.timing_totals["total_ms_per_crop"] * self.ocr_engine.inference_count - ocr_ms_before
@@ -159,6 +203,9 @@ def run_image(
             "plate_detection_ms_per_roi": _ms(self.plate_detector.total_processing_seconds - plate_seconds_before, plate_calls),
             "plate_inference_ms_per_roi": _ms(getattr(self.plate_detector, "total_inference_seconds", 0.0) - plate_inference_before, plate_calls),
             "ownership_ms": _ms(ownership_seconds),
+            "rectification_ms_per_plate": _ms(
+                rectification_seconds, len(rectification_by_index)
+            ),
             "v4_quality_ms": _ms(quality_seconds),
             "ocr_ms_per_crop": round(ocr_ms / ocr_calls, 6) if ocr_calls else 0.0,
             "postprocess_ms_per_vehicle": _ms(postprocess_seconds, len(vehicles)),

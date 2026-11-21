@@ -22,7 +22,7 @@ def serialize_vehicle_result(result: FinalVehicleResult) -> dict[str, Any]:
         "raw_text": result.plate_text_raw,
         "normalized_text": result.plate_text_normalized,
         "text": result.plate_text,
-        "formatted": result.plate_formatted,
+        "formatted": result.plate_text or None,
         "format_family": result.plate_format_family,
         "format_valid": result.format_valid,
         "format_reason": result.format_reason,

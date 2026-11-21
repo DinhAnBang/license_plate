@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -11,7 +12,28 @@ import cv2
 import numpy as np
 import onnxruntime as ort
 
-PLATE_CLASSES = {0: "vuong", 1: "dai"}
+_LAYOUT_NAMES = {
+    "plate_1row": "dai",
+    "plate_2row": "vuong",
+    "dai": "dai",
+    "vuong": "vuong",
+}
+
+
+def _plate_classes(raw_names: str | None) -> dict[int, str]:
+    """Read model class IDs and retain the existing public layout names."""
+    try:
+        names = ast.literal_eval(raw_names) if raw_names else None
+        if isinstance(names, dict):
+            names = [names[index] for index in range(len(names))]
+        if not isinstance(names, (list, tuple)) or len(names) != 2:
+            raise ValueError("expected exactly two plate classes")
+        classes = {index: _LAYOUT_NAMES[name] for index, name in enumerate(names)}
+        if set(classes.values()) != {"dai", "vuong"}:
+            raise ValueError("expected one single-row and one double-row class")
+        return classes
+    except (SyntaxError, TypeError, KeyError, ValueError) as exc:
+        raise ValueError(f"Unsupported plate class metadata: {raw_names!r}") from exc
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,7 +60,7 @@ class PlateDetector:
 
     def __init__(
         self,
-        model_path: str | Path = "models/plate/best.onnx",
+        model_path: str | Path = "models/plate/vnlp_yolo26n_best.onnx",
         confidence_threshold: float = 0.25,
         iou_threshold: float = 0.45,
         debug: bool = False,
@@ -65,7 +87,7 @@ class PlateDetector:
         outputs = self.session.get_outputs()
         if len(inputs) != 1 or len(outputs) != 1:
             raise ValueError(
-                "best.onnx is expected to have one input and one output; "
+                f"{self.model_path.name} is expected to have one input and one output; "
                 f"got {len(inputs)} input(s) and {len(outputs)} output(s)"
             )
 
@@ -73,6 +95,9 @@ class PlateDetector:
         self.output_info = outputs[0]
         self.input_name = self.input_info.name
         self.output_name = self.output_info.name
+        self.plate_classes = _plate_classes(
+            self.session.get_modelmeta().custom_metadata_map.get("names")
+        )
         self.input_height, self.input_width = self._get_input_size(
             self.input_info.shape
         )
@@ -108,13 +133,16 @@ class PlateDetector:
         if self.input_info.type != "tensor(float)":
             raise ValueError(f"Expected float32 input, got {self.input_info.type}")
         shape = self.output_info.shape
-        # Inspected best.onnx output is [1, 6, 8400]: xywh followed by
-        # class scores for {0: vuong, 1: dai}; there is no objectness channel.
-        if len(shape) != 3 or shape[1] != 6:
-            raise ValueError(
-                "Unsupported best.onnx output. Expected [batch, 6, predictions] "
-                f"(xywh + 2 class scores), got {shape}"
-            )
+        # New end-to-end export: [1, K, 6] = xyxy, confidence, class ID.
+        # The archived raw export: [1, 6, N] = xywh + two class scores.
+        if len(shape) != 3 or shape[0] != 1:
+            raise ValueError(f"Unsupported plate model output shape: {shape}")
+        if shape[2] == 6:
+            self.output_format = "end2end"
+        elif shape[1] == 6:
+            self.output_format = "raw"
+        else:
+            raise ValueError(f"Unsupported plate model output shape: {shape}")
         if self.output_info.type != "tensor(float)":
             raise ValueError(f"Expected float32 output, got {self.output_info.type}")
 
@@ -126,7 +154,8 @@ class PlateDetector:
         print(f"input_shape: {self.input_info.shape}")
         print(f"output_name: {self.output_name}")
         print(f"output_shape: {self.output_info.shape}")
-        print(f"plate_classes: {PLATE_CLASSES}")
+        print(f"output_format: {self.output_format}")
+        print(f"plate_classes: {self.plate_classes}")
 
     def _preprocess(self, roi: np.ndarray) -> tuple[np.ndarray, _LetterboxInfo]:
         if not isinstance(roi, np.ndarray):
@@ -195,29 +224,52 @@ class PlateDetector:
     def _decode(
         self, raw_output: np.ndarray, letterbox: _LetterboxInfo
     ) -> list[PlateDetection]:
-        if raw_output.ndim != 3 or raw_output.shape[0] != 1:
-            raise ValueError(f"Expected runtime output [1, 6, N], got {raw_output.shape}")
-        if raw_output.shape[1] != 6:
-            raise ValueError(
-                "Expected 6 output channels (xywh + 2 class scores), "
-                f"got {raw_output.shape[1]}"
+        output = np.asarray(raw_output)
+        if output.ndim != 3 or output.shape[0] != 1:
+            raise ValueError(f"Unexpected plate runtime output: {output.shape}")
+        if self.output_format == "end2end":
+            if output.shape[2] != 6:
+                raise ValueError(f"Expected [1, K, 6] plate output, got {output.shape}")
+            predictions = output[0]
+            confidences = predictions[:, 4]
+            class_values = np.nan_to_num(
+                predictions[:, 5], nan=-1.0, posinf=-1.0, neginf=-1.0
             )
-
-        predictions = raw_output[0].T
-        class_scores = predictions[:, 4:]
-        class_ids = np.argmax(class_scores, axis=1).astype(np.int64)
-        confidences = class_scores[
-            np.arange(class_scores.shape[0]), class_ids
-        ].astype(np.float32)
-        confidence_mask = confidences >= self.confidence_threshold
-        boxes_xywh = predictions[confidence_mask, :4].astype(np.float32, copy=True)
+            class_ids = np.rint(class_values).astype(np.int64)
+            confidence_mask = (
+                np.isfinite(predictions).all(axis=1)
+                & (confidences >= self.confidence_threshold)
+                & (confidences <= 1.0)
+                & (class_values == class_ids)
+                & (class_ids >= 0)
+                & (class_ids < len(self.plate_classes))
+            )
+            boxes_xyxy = self._model_xyxy_to_original_xyxy(
+                predictions[confidence_mask, :4].astype(np.float32, copy=True),
+                letterbox,
+            )
+        else:
+            if output.shape[1] != 6:
+                raise ValueError(f"Expected [1, 6, N] plate output, got {output.shape}")
+            predictions = output[0].T
+            class_scores = predictions[:, 4:]
+            class_ids = np.argmax(class_scores, axis=1).astype(np.int64)
+            confidences = class_scores[np.arange(len(class_ids)), class_ids]
+            confidence_mask = (
+                np.isfinite(predictions).all(axis=1)
+                & (confidences >= self.confidence_threshold)
+                & (confidences <= 1.0)
+            )
+            boxes_xyxy = self._xywh_to_original_xyxy(
+                predictions[confidence_mask, :4].astype(np.float32, copy=True),
+                letterbox,
+            )
         filtered_confidences = confidences[confidence_mask]
         filtered_class_ids = class_ids[confidence_mask]
-        if len(boxes_xywh) == 0:
+        if len(boxes_xyxy) == 0:
             self._print_debug(len(predictions), 0, 0)
             return []
 
-        boxes_xyxy = self._xywh_to_original_xyxy(boxes_xywh, letterbox)
         valid = (
             np.isfinite(boxes_xyxy).all(axis=1)
             & (boxes_xyxy[:, 2] > boxes_xyxy[:, 0])
@@ -237,7 +289,7 @@ class PlateDetector:
             detections.append(
                 PlateDetection(
                     class_id=class_id,
-                    class_name=PLATE_CLASSES[class_id],
+                    class_name=self.plate_classes[class_id],
                     confidence=float(filtered_confidences[index]),
                     bbox=bbox,
                 )
@@ -249,6 +301,16 @@ class PlateDetector:
         return detections
 
     @staticmethod
+    def _model_xyxy_to_original_xyxy(
+        boxes: np.ndarray, info: _LetterboxInfo
+    ) -> np.ndarray:
+        boxes[:, [0, 2]] = (boxes[:, [0, 2]] - info.pad_left) / info.scale
+        boxes[:, [1, 3]] = (boxes[:, [1, 3]] - info.pad_top) / info.scale
+        boxes[:, [0, 2]] = np.clip(boxes[:, [0, 2]], 0, info.original_width)
+        boxes[:, [1, 3]] = np.clip(boxes[:, [1, 3]], 0, info.original_height)
+        return boxes
+
+    @staticmethod
     def _xywh_to_original_xyxy(
         boxes_xywh: np.ndarray, info: _LetterboxInfo
     ) -> np.ndarray:
@@ -257,11 +319,7 @@ class PlateDetector:
         boxes[:, 1] = boxes_xywh[:, 1] - boxes_xywh[:, 3] / 2.0
         boxes[:, 2] = boxes_xywh[:, 0] + boxes_xywh[:, 2] / 2.0
         boxes[:, 3] = boxes_xywh[:, 1] + boxes_xywh[:, 3] / 2.0
-        boxes[:, [0, 2]] = (boxes[:, [0, 2]] - info.pad_left) / info.scale
-        boxes[:, [1, 3]] = (boxes[:, [1, 3]] - info.pad_top) / info.scale
-        boxes[:, [0, 2]] = np.clip(boxes[:, [0, 2]], 0, info.original_width)
-        boxes[:, [1, 3]] = np.clip(boxes[:, [1, 3]], 0, info.original_height)
-        return boxes
+        return PlateDetector._model_xyxy_to_original_xyxy(boxes, info)
 
     @staticmethod
     def _round_and_clamp_box(

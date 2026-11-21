@@ -17,8 +17,22 @@ def draw_box(frame: np.ndarray, bbox: tuple[int, int, int, int], label: str, col
     cv2.putText(frame, label, (max(0, x1), max(15, y1 - 5)), cv2.FONT_HERSHEY_SIMPLEX, 0.55, color, 2, cv2.LINE_AA)
 
 
+def draw_quad(
+    frame: np.ndarray,
+    quad: tuple[tuple[float, float], ...],
+    color: tuple[int, int, int],
+    thickness: int = 2,
+) -> None:
+    """Draw a rectification quadrilateral on a still-image debug frame."""
+
+    if len(quad) != 4:
+        return
+    points = np.rint(np.asarray(quad, dtype=np.float32)).astype(np.int32)
+    cv2.polylines(frame, [points.reshape((-1, 1, 2))], True, color, thickness)
+
+
 def plate_display_label(plate: dict[str, Any]) -> str:
-    for key in ("formatted", "text", "normalized_text", "raw_text"):
+    for key in ("text", "formatted", "normalized_text", "raw_text"):
         value = plate.get(key)
         if isinstance(value, str) and value.strip():
             return value.strip()

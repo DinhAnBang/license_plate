@@ -225,7 +225,7 @@ class VehicleConfig:
 
 @dataclass(frozen=True, slots=True)
 class PlateConfig:
-    model: Path = _RESOURCE_DIRECTORY / "models" / "plate" / "best.onnx"
+    model: Path = _RESOURCE_DIRECTORY / "models" / "plate" / "vnlp_yolo26n_best.onnx"
     confidence: float = 0.25
     iou: float = 0.45
 
