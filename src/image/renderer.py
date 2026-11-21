@@ -59,17 +59,13 @@ def write_customer_annotated_image(
         plate = item.get("plate", {})
         vehicle_bbox = vehicle.get("bbox_xyxy")
         plate_bbox = plate.get("best_bbox_xyxy")
-        if (
-            not isinstance(vehicle_bbox, list)
-            or len(vehicle_bbox) != 4
-            or not isinstance(plate_bbox, list)
-            or len(plate_bbox) != 4
-        ):
+        if not isinstance(plate_bbox, list) or len(plate_bbox) != 4:
             continue
 
-        vehicle_box = tuple(int(value) for value in vehicle_bbox)
         plate_box = tuple(int(value) for value in plate_bbox)
-        cv2.rectangle(frame, vehicle_box[:2], vehicle_box[2:], (0, 200, 0), 2)
+        if isinstance(vehicle_bbox, list) and len(vehicle_bbox) == 4:
+            vehicle_box = tuple(int(value) for value in vehicle_bbox)
+            cv2.rectangle(frame, vehicle_box[:2], vehicle_box[2:], (0, 200, 0), 2)
         cv2.rectangle(frame, plate_box[:2], plate_box[2:], (0, 0, 255), 2)
         label = license_text(plate) or ""
         cv2.putText(

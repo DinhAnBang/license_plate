@@ -8,6 +8,7 @@ from typing import Any
 
 import cv2
 
+from ..core.vehicle_detector import VehicleDetection
 from .ocr_stage import run_ocr_on_image_candidates
 from .pipeline_support import _debug_ocr, _ms, _write_json
 from .plate_rectification import PlateRectificationResult, rectify_plate_crop
@@ -58,6 +59,7 @@ def run_image(
     vehicles = detect_image_vehicles(
         image, self.vehicle_detector, self.config.vehicle.image_confidence,
     )
+    detected_vehicle_count = len(vehicles)
     vehicle_seconds = time.perf_counter() - stage
     annotated = image.copy() if save_annotated else None
     raw: list[ImagePlateCandidate] = []
@@ -69,16 +71,45 @@ def run_image(
                 image, vehicle, vehicle_index, self.plate_detector, 0,
             )
         )
-    owner = TemporalPlateOwnershipResolver(self.config.image.ownership)
-    stage = time.perf_counter()
-    resolution = owner.resolve(0, raw)
-    ownership_seconds = time.perf_counter() - stage
-    selected = {candidate.vehicle_index: candidate for candidate in resolution.candidates}
+    full_image_fallback = detected_vehicle_count == 0
+    if full_image_fallback:
+        # A clear plate must not be discarded just because the vehicle model
+        # misses an unusual viewpoint. No vehicle box/class is inferred here.
+        for plate in self.plate_detector.detect(image):
+            index = len(vehicles)
+            vehicles.append(VehicleDetection(
+                class_id=-1,
+                class_name="unknown",
+                confidence=0.0,
+                bbox=(0, 0, frame_width, frame_height),
+            ))
+            raw.append(ImagePlateCandidate(
+                frame_index=0,
+                vehicle_index=index,
+                vehicle_class_id=-1,
+                vehicle_class_name="unknown",
+                vehicle_confidence=0.0,
+                vehicle_bbox=(0, 0, frame_width, frame_height),
+                plate_class_id=plate.class_id,
+                plate_class_name=plate.class_name,
+                plate_confidence=plate.confidence,
+                plate_bbox=plate.bbox,
+            ))
+        # The full-image detector has already deduplicated its own detections.
+        plate_candidates = tuple(raw)
+        ownership_seconds = 0.0
+    else:
+        owner = TemporalPlateOwnershipResolver(self.config.image.ownership)
+        stage = time.perf_counter()
+        resolution = owner.resolve(0, raw)
+        ownership_seconds = time.perf_counter() - stage
+        plate_candidates = resolution.candidates
+    selected = {candidate.vehicle_index: candidate for candidate in plate_candidates}
     image_candidates: list[BufferedPlateCandidate] = []
     rectification_by_index: dict[int, PlateRectificationResult] = {}
     rectification_seconds = 0.0
     quality_seconds = 0.0
-    for plate in resolution.candidates:
+    for plate in plate_candidates:
         crop = crop_plate_from_frame(image, plate.plate_bbox)
         if crop is None:
             continue
@@ -117,7 +148,8 @@ def run_image(
         final = finalize_vehicle(
             identity_key="vehicle_index", identity=index,
             vehicle_class_id=vehicle.class_id, vehicle_class_name=vehicle.class_name,
-            first_frame=None, last_frame=None, vehicle_observation_count=1,
+            first_frame=None, last_frame=None,
+            vehicle_observation_count=0 if full_image_fallback else 1,
             plate_observation_count=int(plate is not None),
             plate_layout=plate.plate_class_name if plate else None,
             best_plate_bbox=plate.plate_bbox if plate else None,
@@ -126,8 +158,10 @@ def run_image(
             low_confidence_threshold=self.config.low_confidence_threshold,
         )
         row = serialize_vehicle_result(final)
-        row["vehicle"]["bbox_xyxy"] = list(vehicle.bbox)
+        row["vehicle"]["bbox_xyxy"] = None if full_image_fallback else list(vehicle.bbox)
         row["vehicle"]["confidence"] = round(vehicle.confidence, 6)
+        if full_image_fallback:
+            row["vehicle"]["source"] = "full_image_plate_fallback"
         row["evidence"]["fusion_method"] = "single_image" if ocr else None
         rectification = rectification_by_index.get(index)
         global_quad = None
@@ -168,7 +202,7 @@ def run_image(
             int(row["vehicle_index"]): _plate_display_label(row["plate"])
             for row in final_rows
         }
-        for plate in resolution.candidates:
+        for plate in plate_candidates:
             _draw_box(
                 annotated,
                 plate.plate_bbox,
@@ -190,8 +224,9 @@ def run_image(
         "status": "ok",
         "input": {"path": str(source), "type": "image", "width": frame_width, "height": frame_height},
         "summary": {
-            "detected_vehicles": len(vehicles),
+            "detected_vehicles": detected_vehicle_count,
             "vehicles": len(final_rows),
+            "full_image_plate_fallback": full_image_fallback,
             "vehicles_with_plate": sum(row["plate"]["plate_observations"] > 0 for row in final_rows),
             "vehicles_with_ocr": sum(bool(row["plate"]["raw_text"]) for row in final_rows),
             "successful_results": sum(row["plate"]["status"] == "ok" for row in final_rows),
