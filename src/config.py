@@ -256,6 +256,26 @@ class VideoConfig:
     quality: VideoPlateQualityConfig = field(default_factory=VideoPlateQualityConfig)
     topk: VideoPlateBufferConfig = field(default_factory=VideoPlateBufferConfig)
     ownership: VideoPlateOwnershipConfig = field(default_factory=VideoPlateOwnershipConfig)
+    vehicle_detection_interval_frames: int = 5
+    plate_probe_min_gap_frames: int = 5
+    plate_early_stop_min_eligible: int = 3
+    plate_early_stop_recheck_frames: int = 15
+    plate_early_stop_area_growth: float = 1.25
+
+    def __post_init__(self) -> None:
+        if self.vehicle_detection_interval_frames < 1:
+            raise ValueError("vehicle_detection_interval_frames must be positive")
+        if self.plate_probe_min_gap_frames < 1:
+            raise ValueError("plate_probe_min_gap_frames must be positive")
+        if self.plate_early_stop_min_eligible < 1:
+            raise ValueError("plate_early_stop_min_eligible must be positive")
+        if self.plate_early_stop_recheck_frames < 1:
+            raise ValueError("plate_early_stop_recheck_frames must be positive")
+        if (
+            not np.isfinite(self.plate_early_stop_area_growth)
+            or self.plate_early_stop_area_growth < 1.0
+        ):
+            raise ValueError("plate_early_stop_area_growth must be finite and >= 1")
 
 
 @dataclass(frozen=True, slots=True)

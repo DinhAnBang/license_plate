@@ -137,6 +137,9 @@ class VehicleTracker:
         self.last_frame_stats: dict[str, int] = {}
         self.counters: dict[str, int] = {
             "vehicle_detections_total": 0,
+            "vehicle_detection_frames": 0,
+            "predict_only_frames": 0,
+            "predicted_tracks_total": 0,
             "high_confidence_detections": 0,
             "low_confidence_detections": 0,
             "tracks_created": 0,
@@ -258,26 +261,29 @@ class VehicleTracker:
                     del assigned[index]
         return len(removed)
 
-    def update(
+    def advance(
         self,
-        detections: Sequence[VehicleDetection],
-        signatures: Sequence[np.ndarray | None] | None = None,
+        detections: Sequence[VehicleDetection] | None,
         *,
         frame_index: int,
+        frame_width: int | None = None,
+        frame_height: int | None = None,
     ) -> tuple[TrackedVehicle, ...]:
-        """Return visible tracks in detection order.
-
-        The optional signatures argument is accepted for old callers but is
-        never used to match or resurrect a track.
-        """
+        """Advance one frame: None means no detector run; () means no matches."""
 
         if frame_index <= self._last_frame:
             raise ValueError("frame_index must increase")
-        if signatures is not None and len(signatures) != len(detections):
-            raise ValueError("signatures must have one item per detection")
         self._last_frame = frame_index
+        for track in self._tracks.values():
+            track.predict(self.kalman)
+        for candidate in self._tentative:
+            candidate.predict(self.kalman)
+        if detections is None:
+            return self._predict_only_frame(frame_index, frame_width, frame_height)
+
         current = tuple(detections)
         config = self.config
+        self.counters["vehicle_detection_frames"] += 1
         high_indices = [i for i, d in enumerate(current) if d.confidence >= config.high_confidence]
         low_indices = [
             i for i, d in enumerate(current)
@@ -299,10 +305,6 @@ class VehicleTracker:
         self.counters["high_confidence_detections"] += len(high_indices)
         self.counters["low_confidence_detections"] += len(low_indices)
 
-        for track in self._tracks.values():
-            track.predict(self.kalman)
-        for candidate in self._tentative:
-            candidate.predict(self.kalman)
         pool = list(sorted(self._tracks.values(), key=lambda item: item.track_id))
         high = [current[i] for i in high_indices]
         first_matches, unmatched_tracks, unmatched_high = _assign(
@@ -428,6 +430,124 @@ class VehicleTracker:
                 reidentified=assigned[index][1],
             )
             for index in self.last_detection_indices
+        )
+
+    def update(
+        self,
+        detections: Sequence[VehicleDetection],
+        signatures: Sequence[np.ndarray | None] | None = None,
+        *,
+        frame_index: int,
+    ) -> tuple[TrackedVehicle, ...]:
+        """Compatibility wrapper for measured frames; signatures are ignored."""
+
+        if signatures is not None and len(signatures) != len(detections):
+            raise ValueError("signatures must have one item per detection")
+        return self.advance(detections, frame_index=frame_index)
+
+    @staticmethod
+    def _predicted_detection(
+        track: _Track,
+        *,
+        frame_width: int | None = None,
+        frame_height: int | None = None,
+    ) -> VehicleDetection | None:
+        """Build a detection view from the current Kalman prediction."""
+
+        predicted = track.predicted_bbox or track.detection.bbox
+        x1, y1, x2, y2 = (int(round(value)) for value in predicted)
+        if frame_width is not None:
+            x1 = max(0, min(frame_width, x1))
+            x2 = max(0, min(frame_width, x2))
+        if frame_height is not None:
+            y1 = max(0, min(frame_height, y1))
+            y2 = max(0, min(frame_height, y2))
+        if x2 <= x1 or y2 <= y1:
+            return None
+        return VehicleDetection(
+            class_id=track.detection.class_id,
+            class_name=track.detection.class_name,
+            confidence=track.detection.confidence,
+            bbox=(x1, y1, x2, y2),
+        )
+
+    def _predict_only_frame(
+        self, frame_index: int, frame_width: int | None, frame_height: int | None,
+    ) -> tuple[TrackedVehicle, ...]:
+        """Expose predicted boxes without treating a skipped frame as a miss."""
+
+        # A previously lost track still ages out on elapsed video time.
+        removed_on_skip = 0
+        for track in tuple(self._tracks.values()):
+            if track.status != "lost":
+                continue
+            track.missed_frames = frame_index - track.last_seen_frame
+            if track.missed_frames > self.max_lost_frames:
+                track.status = "removed"
+                track.removal_reason = "timeout"
+                self.history[track.track_id]["removal_reason"] = "timeout"
+                self._record(track, frame_index, "removed")
+                self._removed[track.track_id] = track
+                del self._tracks[track.track_id]
+                self.counters["tracks_removed"] += 1
+                removed_on_skip += 1
+
+        predicted: list[TrackedVehicle] = []
+        for track in sorted(self._tracks.values(), key=lambda item: item.track_id):
+            if track.status != "active":
+                continue
+            missed_frames = frame_index - track.last_seen_frame
+            track.missed_frames = missed_frames
+            detection = self._predicted_detection(
+                track,
+                frame_width=frame_width,
+                frame_height=frame_height,
+            )
+            if detection is None:
+                continue
+            predicted.append(
+                TrackedVehicle(
+                    track_id=track.track_id,
+                    detection=detection,
+                    status=track.status,
+                    age_frames=frame_index - track.first_frame + 1,
+                    hits=track.hits,
+                    missed_frames=missed_frames,
+                    reidentified=False,
+                )
+            )
+
+        self.last_detection_indices = ()
+        self.last_frame_stats = {
+            "vehicle_detections_total": 0,
+            "high_confidence_detections": 0,
+            "low_confidence_detections": 0,
+            "tracks_created": 0,
+            "tracks_reactivated": 0,
+            "tracks_lost": 0,
+            "tracks_removed": removed_on_skip,
+            "second_stage_matches": 0,
+            "duplicate_detections_suppressed": 0,
+            "duplicate_tracks_removed": 0,
+            "predict_only": 1,
+            "predicted_tracks": len(predicted),
+        }
+        self.counters["predict_only_frames"] += 1
+        self.counters["predicted_tracks_total"] += len(predicted)
+        return tuple(predicted)
+
+    def predict_only(
+        self,
+        *,
+        frame_index: int,
+        frame_width: int | None = None,
+        frame_height: int | None = None,
+    ) -> tuple[TrackedVehicle, ...]:
+        """Compatibility wrapper for a frame where detection was skipped."""
+
+        return self.advance(
+            None, frame_index=frame_index,
+            frame_width=frame_width, frame_height=frame_height,
         )
 
 

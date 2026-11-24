@@ -80,7 +80,12 @@ def _handle(request: Any, pipeline: ALPRPipeline) -> tuple[dict[str, Any], bool]
         if media_type == "image":
             result = pipeline.process_image(source, output=output, save_annotated=True)
         else:
-            result = pipeline.process_video(source, output=output, save_annotated=True)
+            render = request.get("render", request.get("save_annotated", False))
+            if not isinstance(render, bool):
+                raise ValueError("render must be a boolean when provided")
+            result = pipeline.process_video(
+                source, output=output, save_annotated=render,
+            )
         return _response(result, request_id, media_type,
                          (time.perf_counter() - started) * 1000,
                          pipeline.config.low_confidence_threshold), False

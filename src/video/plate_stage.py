@@ -51,11 +51,14 @@ def _local_bbox_to_global(local_bbox: BBox, parent_bbox: BBox, frame: np.ndarray
 def detect_frame_plate_candidates(
     observation: TrackedVideoObservation,
     plate_detector: PlateDetector,
+    track_ids: set[int] | None = None,
 ) -> tuple[VideoPlateCandidate, ...]:
     """Run the plate model on every accepted tracked vehicle ROI."""
 
     candidates: list[VideoPlateCandidate] = []
     for tracked in observation.tracked:
+        if track_ids is not None and tracked.track_id not in track_ids:
+            continue
         cropped = crop_vehicle_roi(observation.image, tracked.detection.bbox)
         if cropped is None:
             continue

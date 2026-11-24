@@ -118,7 +118,7 @@ class ALPRPipeline:
 
     def process_video(
         self, path: str | Path, *, output: str | Path | None = None,
-        save_annotated: bool = True, save_topk_crops: bool = False,
+        save_annotated: bool = False, save_topk_crops: bool = False,
         debug: bool | None = None,
     ) -> dict[str, Any]:
         from .video.pipeline import run_video

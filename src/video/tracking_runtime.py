@@ -43,6 +43,7 @@ class TrackedVideoObservation:
     tracking_frame_stats: dict[str, int]
     tracking_counters: dict[str, int]
     track_history: dict[int, dict[str, object]]
+    vehicle_detection_ran: bool = True
 
 
 def iter_tracked_video_frames(
@@ -51,9 +52,13 @@ def iter_tracked_video_frames(
     detector: VehicleDetector,
     validation_config: VehicleValidationConfig | None = None,
     tracking_config: VehicleTrackingConfig | None = None,
+    detection_interval_frames: int = 1,
     max_frames: int | None = None,
 ) -> Iterator[TrackedVideoObservation]:
     """Yield one shared vehicle-tracking result per video frame."""
+
+    if detection_interval_frames < 1:
+        raise ValueError("detection_interval_frames must be positive")
 
     selected_validation = validation_config or VehicleValidationConfig()
     selected_tracking = tracking_config or VehicleTrackingConfig()
@@ -71,27 +76,46 @@ def iter_tracked_video_frames(
         for video_frame in reader:
             if max_frames is not None and frames_read >= max_frames:
                 break
-            detections = tuple(detector.detect(video_frame.image))
-            validated = validate_frame_detections(
-                detections,
-                frame_width=metadata.width,
-                frame_height=metadata.height,
-                config=eligibility_validation,
+            vehicle_detection_ran = (
+                video_frame.frame_index % detection_interval_frames == 0
             )
-            eligible_indices = [index for index, item in enumerate(validated) if item.accepted]
-            eligible = tuple(validated[index] for index in eligible_indices)
-            tracked = tracker.update(
-                tuple(item.detection for item in eligible),
-                frame_index=video_frame.frame_index,
-            )
-            matched_indices = {eligible_indices[index] for index in tracker.last_detection_indices}
-            validated = tuple(
-                item if not item.accepted or index in matched_indices else
-                replace(item, accepted=False, reasons=("unmatched_low_confidence",))
-                for index, item in enumerate(validated)
-            )
-            accepted = tuple(item for item in validated if item.accepted)
-            rejected = tuple(item for item in validated if not item.accepted)
+            if vehicle_detection_ran:
+                detections = tuple(detector.detect(video_frame.image))
+                validated = validate_frame_detections(
+                    detections,
+                    frame_width=metadata.width,
+                    frame_height=metadata.height,
+                    config=eligibility_validation,
+                )
+                eligible_indices = [
+                    index for index, item in enumerate(validated) if item.accepted
+                ]
+                eligible = tuple(validated[index] for index in eligible_indices)
+                tracked = tracker.advance(
+                    tuple(item.detection for item in eligible),
+                    frame_index=video_frame.frame_index,
+                )
+                matched_indices = {
+                    eligible_indices[index]
+                    for index in tracker.last_detection_indices
+                }
+                validated = tuple(
+                    item if not item.accepted or index in matched_indices else
+                    replace(item, accepted=False, reasons=("unmatched_low_confidence",))
+                    for index, item in enumerate(validated)
+                )
+                accepted = tuple(item for item in validated if item.accepted)
+                rejected = tuple(item for item in validated if not item.accepted)
+            else:
+                validated = ()
+                accepted = ()
+                rejected = ()
+                tracked = tracker.advance(
+                    None,
+                    frame_index=video_frame.frame_index,
+                    frame_width=metadata.width,
+                    frame_height=metadata.height,
+                )
             yield TrackedVideoObservation(
                 frame_index=video_frame.frame_index,
                 timestamp_seconds=video_frame.timestamp_seconds,
@@ -115,6 +139,7 @@ def iter_tracked_video_frames(
                     key: {**value, "events": list(value["events"])}
                     for key, value in tracker.history.items()
                 },
+                vehicle_detection_ran=vehicle_detection_ran,
             )
             frames_read += 1
 
