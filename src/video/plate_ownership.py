@@ -7,8 +7,10 @@ from typing import TYPE_CHECKING, Sequence
 
 from ..config import VideoPlateOwnershipConfig
 from ..core.plate_geometry import (
-    bbox_inside, bbox_iou as _bbox_iou,
-    overlap_over_smaller as _overlap_over_smaller, valid_bbox,
+    bbox_center, bbox_iou as _bbox_iou,
+    intersection_over_plate_area as _intersection_over_plate_area,
+    overlap_over_smaller as _overlap_over_smaller,
+    point_inside_bbox as _point_inside_bbox, valid_bbox,
 )
 if TYPE_CHECKING:
     from .plate_stage import VideoPlateCandidate
@@ -88,9 +90,13 @@ def resolve_frame_plate_ownership(
 
     valid_indices = {
         index for index, candidate in enumerate(candidates)
-        if not candidate.coordinate_clamped
-        and valid_bbox(candidate.plate_bbox)
-        and bbox_inside(candidate.plate_bbox, candidate.vehicle_bbox)
+        if valid_bbox(candidate.plate_bbox)
+        and _point_inside_bbox(
+            bbox_center(candidate.plate_bbox), candidate.vehicle_bbox,
+        )
+        and _intersection_over_plate_area(
+            candidate.plate_bbox, candidate.vehicle_bbox,
+        ) >= 0.65
     }
     for first in range(len(candidates)):
         for second in range(first + 1, len(candidates)):

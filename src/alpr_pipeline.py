@@ -109,23 +109,23 @@ class ALPRPipeline:
     def process_image(
         self, path: str | Path, *, output: str | Path | None = None,
         save_annotated: bool = False, save_topk_crops: bool = False,
-        debug: bool | None = None,
+        debug: bool | None = None, write_json: bool = True,
     ) -> dict[str, Any]:
         return run_image(
             self, path, output=output, save_annotated=save_annotated,
-            save_topk_crops=save_topk_crops, debug=debug,
+            save_topk_crops=save_topk_crops, debug=debug, write_json=write_json,
         )
 
     def process_video(
         self, path: str | Path, *, output: str | Path | None = None,
         save_annotated: bool = False, save_topk_crops: bool = False,
-        debug: bool | None = None,
+        debug: bool | None = None, write_json: bool = True,
     ) -> dict[str, Any]:
         from .video.pipeline import run_video
 
         return run_video(
             self, path, output=output, save_annotated=save_annotated,
-            save_topk_crops=save_topk_crops, debug=debug,
+            save_topk_crops=save_topk_crops, debug=debug, write_json=write_json,
         )
 
 __all__ = ["ALPRPipeline", "IMAGE_EXTENSIONS", "VIDEO_EXTENSIONS"]

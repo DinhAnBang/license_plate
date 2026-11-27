@@ -18,18 +18,24 @@ def detect_vehicle_plates(
     vehicle_index: int,
     plate_detector: PlateDetector,
     frame_index: int,
+    *,
+    roi_padding_ratio: float = 0.0,
 ) -> list[ImagePlateCandidate]:
     """Adapt all post-NMS plate detections to global-frame candidates."""
 
     frame_height, frame_width = frame.shape[:2]
-    cropped = crop_vehicle_roi(frame, vehicle.bbox)
-    if cropped is None:
+    tight = crop_vehicle_roi(frame, vehicle.bbox)
+    if tight is None:
         return []
-    vehicle_roi, vehicle_bbox = cropped
+    _, vehicle_bbox = tight
+    padded = crop_vehicle_roi(frame, vehicle_bbox, pad_ratio=roi_padding_ratio)
+    if padded is None:
+        return []
+    vehicle_roi, roi_bbox = padded
     results: list[ImagePlateCandidate] = []
     for plate in plate_detector.detect(vehicle_roi):
         global_bbox = local_bbox_to_global(
-            plate.bbox, vehicle_bbox, frame_width, frame_height,
+            plate.bbox, roi_bbox, frame_width, frame_height,
         )
         if global_bbox[2] <= global_bbox[0] or global_bbox[3] <= global_bbox[1]:
             continue

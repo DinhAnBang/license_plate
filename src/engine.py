@@ -29,10 +29,14 @@ def _response(result: dict[str, Any], request_id: str, media_type: str, elapsed_
                                   require_formatted=media_type == "video"):
             continue
         plate = item["plate"]
+        ocr_confidence = float(plate["confidence"])
+        detection_confidence = plate.get("detection_confidence")
         plates.append({
             "plate_text": license_text(plate),
-            "detection_confidence": float(plate["confidence"]),
-            "ocr_confidence": float(plate["confidence"]),
+            "detection_confidence": float(
+                detection_confidence if detection_confidence is not None else ocr_confidence
+            ),
+            "ocr_confidence": ocr_confidence,
             "crop_path": None,
         })
     return {

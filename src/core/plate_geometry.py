@@ -74,7 +74,12 @@ def bbox_inside(inner: BBox, outer: BBox) -> bool:
             and inner[2] <= outer[2] and inner[3] <= outer[3])
 
 
-def crop_vehicle_roi(frame: np.ndarray, bbox: BBox) -> tuple[np.ndarray, BBox] | None:
+def crop_vehicle_roi(
+    frame: np.ndarray,
+    bbox: BBox,
+    *,
+    pad_ratio: float = 0.0,
+) -> tuple[np.ndarray, BBox] | None:
     if not isinstance(frame, np.ndarray) or frame.ndim != 3:
         raise ValueError("frame must be an HxWxC NumPy array")
     height, width = frame.shape[:2]
@@ -83,6 +88,18 @@ def crop_vehicle_roi(frame: np.ndarray, bbox: BBox) -> tuple[np.ndarray, BBox] |
     clipped = clip_bbox(bbox, width, height)
     if not valid_bbox(clipped):
         return None
+    if pad_ratio > 0.0:
+        box_w = clipped[2] - clipped[0]
+        box_h = clipped[3] - clipped[1]
+        pad_x = int(round(box_w * pad_ratio))
+        pad_y = int(round(box_h * pad_ratio))
+        clipped = clip_bbox(
+            (clipped[0] - pad_x, clipped[1] - pad_y, clipped[2] + pad_x, clipped[3] + pad_y),
+            width,
+            height,
+        )
+        if not valid_bbox(clipped):
+            return None
     x1, y1, x2, y2 = clipped
     roi = frame[y1:y2, x1:x2]
     return (roi, clipped) if roi.size else None

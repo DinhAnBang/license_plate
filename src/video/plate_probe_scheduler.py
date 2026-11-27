@@ -37,6 +37,14 @@ class PlateProbeScheduler:
         due: set[int] = set()
         for vehicle in tracked:
             state = self._states.setdefault(vehicle.track_id, _ProbeState())
+            x1, y1, x2, y2 = vehicle.detection.bbox
+            width = max(0, x2 - x1)
+            height = max(0, y2 - y1)
+            if (
+                width < self.config.min_probe_vehicle_width
+                or height < self.config.min_probe_vehicle_height
+            ):
+                continue
             if vehicle.reidentified:
                 due.add(vehicle.track_id)
                 continue
@@ -45,8 +53,7 @@ class PlateProbeScheduler:
                 and frame_index - state.last_frame < self.config.plate_probe_min_gap_frames
             ):
                 continue
-            x1, y1, x2, y2 = vehicle.detection.bbox
-            area = float(max(0, x2 - x1) * max(0, y2 - y1))
+            area = float(width * height)
             grew = (
                 state.best_vehicle_area > 0.0
                 and area >= state.best_vehicle_area * self.config.plate_early_stop_area_growth

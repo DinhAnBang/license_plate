@@ -52,26 +52,36 @@ def detect_frame_plate_candidates(
     observation: TrackedVideoObservation,
     plate_detector: PlateDetector,
     track_ids: set[int] | None = None,
+    *,
+    roi_padding_ratio: float = 0.0,
 ) -> tuple[VideoPlateCandidate, ...]:
     """Run the plate model on every accepted tracked vehicle ROI."""
 
+    frame_height, frame_width = observation.image.shape[:2]
     candidates: list[VideoPlateCandidate] = []
     for tracked in observation.tracked:
         if track_ids is not None and tracked.track_id not in track_ids:
             continue
-        cropped = crop_vehicle_roi(observation.image, tracked.detection.bbox)
-        if cropped is None:
+        tight = crop_vehicle_roi(observation.image, tracked.detection.bbox)
+        if tight is None:
             continue
-        vehicle_roi, vehicle_bbox = cropped
+        _, vehicle_bbox = tight
+        padded = crop_vehicle_roi(
+            observation.image, vehicle_bbox, pad_ratio=roi_padding_ratio,
+        )
+        if padded is None:
+            continue
+        vehicle_roi, roi_bbox = padded
         for plate in plate_detector.detect(vehicle_roi):
             raw_bbox = (
-                vehicle_bbox[0] + int(plate.bbox[0]),
-                vehicle_bbox[1] + int(plate.bbox[1]),
-                vehicle_bbox[0] + int(plate.bbox[2]),
-                vehicle_bbox[1] + int(plate.bbox[3]),
+                roi_bbox[0] + int(plate.bbox[0]),
+                roi_bbox[1] + int(plate.bbox[1]),
+                roi_bbox[0] + int(plate.bbox[2]),
+                roi_bbox[1] + int(plate.bbox[3]),
             )
-            plate_bbox = _local_bbox_to_global(
-                plate.bbox, vehicle_bbox, observation.image,
+            plate_bbox = local_bbox_to_global(
+                plate.bbox, roi_bbox, frame_width, frame_height,
+                clip_to_vehicle=False,
             )
             candidates.append(
                 VideoPlateCandidate(

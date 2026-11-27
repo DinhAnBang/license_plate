@@ -53,12 +53,16 @@ def iter_tracked_video_frames(
     validation_config: VehicleValidationConfig | None = None,
     tracking_config: VehicleTrackingConfig | None = None,
     detection_interval_frames: int = 1,
+    target_detection_interval_seconds: float | None = None,
     max_frames: int | None = None,
+    copy_history_per_frame: bool = False,
 ) -> Iterator[TrackedVideoObservation]:
     """Yield one shared vehicle-tracking result per video frame."""
 
     if detection_interval_frames < 1:
         raise ValueError("detection_interval_frames must be positive")
+    if target_detection_interval_seconds is not None and target_detection_interval_seconds <= 0.0:
+        raise ValueError("target_detection_interval_seconds must be positive")
 
     selected_validation = validation_config or VehicleValidationConfig()
     selected_tracking = tracking_config or VehicleTrackingConfig()
@@ -71,13 +75,23 @@ def iter_tracked_video_frames(
     )
     with VideoReader(source) as reader:
         metadata = reader.metadata
-        tracker = VehicleTracker(fps=metadata.fps, config=selected_tracking)
+        effective_interval = detection_interval_frames
+        if target_detection_interval_seconds is not None:
+            effective_interval = max(
+                detection_interval_frames,
+                round(metadata.fps * target_detection_interval_seconds),
+            )
+        tracker = VehicleTracker(
+            fps=metadata.fps,
+            config=selected_tracking,
+            detection_interval_frames=effective_interval,
+        )
         frames_read = 0
         for video_frame in reader:
             if max_frames is not None and frames_read >= max_frames:
                 break
             vehicle_detection_ran = (
-                video_frame.frame_index % detection_interval_frames == 0
+                video_frame.frame_index % effective_interval == 0
             )
             if vehicle_detection_ran:
                 detections = tuple(detector.detect(video_frame.image))
@@ -135,10 +149,14 @@ def iter_tracked_video_frames(
                 removed_track_ids=tracker.removed_track_ids,
                 tracking_frame_stats=dict(tracker.last_frame_stats),
                 tracking_counters=dict(tracker.counters),
-                track_history={
-                    key: {**value, "events": list(value["events"])}
-                    for key, value in tracker.history.items()
-                },
+                track_history=(
+                    {
+                        key: {**value, "events": list(value["events"])}
+                        for key, value in tracker.history.items()
+                    }
+                    if copy_history_per_frame
+                    else tracker.history
+                ),
                 vehicle_detection_ran=vehicle_detection_ran,
             )
             frames_read += 1

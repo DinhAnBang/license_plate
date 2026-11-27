@@ -23,6 +23,8 @@ import cv2
 import numpy as np
 import onnxruntime as ort
 
+from .onnx_utils import create_onnx_session, default_providers
+
 @dataclass(frozen=True, slots=True)
 class OCRResult:
     """Raw OCR result for one crop.
@@ -393,20 +395,10 @@ class MicroCharNetOCR:
         self.iou_threshold = float(iou_threshold)
         self.preprocess_mode = preprocess_mode
 
-        selected_providers = list(providers) if providers else self._default_providers()
-        try:
-            self.session = ort.InferenceSession(
-                str(self.model_path), providers=selected_providers
-            )
-        except Exception:
-            # A machine can advertise CUDA while its CUDA runtime is not
-            # usable.  Retry only the safe fallback; do not make V5 depend on
-            # a GPU installation.
-            if "CUDAExecutionProvider" not in selected_providers:
-                raise
-            self.session = ort.InferenceSession(
-                str(self.model_path), providers=["CPUExecutionProvider"]
-            )
+        selected_providers = list(providers) if providers else default_providers()
+        self.session = create_onnx_session(
+            self.model_path, selected_providers, allow_cuda_fallback=True
+        )
         self.session_init_count = 1
         type(self).session_init_count += 1
         self._counters = _OCRCounters()

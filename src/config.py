@@ -257,14 +257,20 @@ class VideoConfig:
     topk: VideoPlateBufferConfig = field(default_factory=VideoPlateBufferConfig)
     ownership: VideoPlateOwnershipConfig = field(default_factory=VideoPlateOwnershipConfig)
     vehicle_detection_interval_frames: int = 5
+    vehicle_detection_interval_seconds: float = 1.0 / 6.0
     plate_probe_min_gap_frames: int = 5
     plate_early_stop_min_eligible: int = 3
     plate_early_stop_recheck_frames: int = 15
-    plate_early_stop_area_growth: float = 1.25
+    plate_early_stop_area_growth: float = 1.18
+    min_probe_vehicle_width: int = 40
+    min_probe_vehicle_height: int = 24
+    plate_roi_padding_ratio: float = 0.0
 
     def __post_init__(self) -> None:
         if self.vehicle_detection_interval_frames < 1:
             raise ValueError("vehicle_detection_interval_frames must be positive")
+        if not np.isfinite(self.vehicle_detection_interval_seconds) or self.vehicle_detection_interval_seconds <= 0.0:
+            raise ValueError("vehicle_detection_interval_seconds must be positive")
         if self.plate_probe_min_gap_frames < 1:
             raise ValueError("plate_probe_min_gap_frames must be positive")
         if self.plate_early_stop_min_eligible < 1:
@@ -276,6 +282,10 @@ class VideoConfig:
             or self.plate_early_stop_area_growth < 1.0
         ):
             raise ValueError("plate_early_stop_area_growth must be finite and >= 1")
+        if self.min_probe_vehicle_width < 1 or self.min_probe_vehicle_height < 1:
+            raise ValueError("minimum probe vehicle dimensions must be positive")
+        if not np.isfinite(self.plate_roi_padding_ratio) or not 0.0 <= self.plate_roi_padding_ratio <= 0.25:
+            raise ValueError("plate_roi_padding_ratio must be in [0, 0.25]")
 
 
 @dataclass(frozen=True, slots=True)

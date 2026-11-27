@@ -84,6 +84,8 @@ class OCRFusionConfig:
     confidence_ocr_weight: float = 0.25
     confidence_quality_weight: float = 0.25
     single_candidate_denominator: float = 3.0
+    gap_vote_weight: float = 0.55
+    fragment_length_slack: int = 2
 
     def __post_init__(self) -> None:
         if not 0.0 <= self.exact_consensus_threshold <= 1.0:
@@ -97,6 +99,10 @@ class OCRFusionConfig:
             raise ValueError("fusion confidence weights must sum to 1.0")
         if self.single_candidate_denominator <= 0.0:
             raise ValueError("single_candidate_denominator must be positive")
+        if not 0.0 < self.gap_vote_weight <= 1.0:
+            raise ValueError("gap_vote_weight must be in (0, 1]")
+        if self.fragment_length_slack < 0:
+            raise ValueError("fragment_length_slack must be non-negative")
 
 
 @dataclass(frozen=True, slots=True)
@@ -496,7 +502,7 @@ def _alignment_fusion(
                     )
                 else:
                     character = GAP
-                    vote_weight = base_weight
+                    vote_weight = base_weight * config.gap_vote_weight
                     gap_weight += vote_weight
                     rows[candidate_index].append(GAP)
                     char_confidence = None
@@ -534,7 +540,7 @@ def _alignment_fusion(
                 )
                 base_weight = candidate_weight(candidate, config.include_plate_confidence)
                 if character == GAP:
-                    vote_weight = base_weight
+                    vote_weight = base_weight * config.gap_vote_weight
                     gap_weight += vote_weight
                     rows[candidate_index].append(GAP)
                     char_confidence = None
@@ -700,6 +706,15 @@ def fuse_track(
         )
     )
     valid = tuple(item for item in normalized if item.raw_text != "")
+    if len(valid) > 1:
+        max_len = max(len(item.raw_text) for item in valid)
+        if max_len >= 6:
+            anchor_votes = _exact_votes(valid, config)
+            anchor_len = len(anchor_votes[0].raw_text)
+            min_len = max(4, min(anchor_len, max_len) - config.fragment_length_slack)
+            non_fragments = tuple(item for item in valid if len(item.raw_text) >= min_len)
+            if non_fragments:
+                valid = non_fragments
     valid_count = len(valid)
     if not valid:
         return FusedOCRResult(

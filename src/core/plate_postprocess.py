@@ -97,6 +97,19 @@ def preferred_family_for_vehicle_class(vehicle_class_name: str) -> str | None:
     return None
 
 
+def has_vehicle_plate_family_mismatch(
+    vehicle_class_name: str, format_family: str | None,
+) -> bool:
+    """Return True when a known vehicle class conflicts with the plate family."""
+
+    preferred_family = preferred_family_for_vehicle_class(vehicle_class_name)
+    return (
+        preferred_family is not None
+        and format_family is not None
+        and format_family != preferred_family
+    )
+
+
 def _validate_common_format(text: str, family: str) -> tuple[bool, str | None]:
     """Validate a normalized domestic common plate without guessing characters."""
 
@@ -146,10 +159,8 @@ def _expect(char: str, expectation: str) -> tuple[str, str | None] | None:
 
 
 def _format(text: str, family: str) -> str:
-    prefix_length = 3 if family == "car_common" else 4
-    suffix = text[prefix_length:]
-    split = len(suffix) - 2
-    return f"{text[:prefix_length]}-{suffix[:split]}.{suffix[split:]}"
+    del family
+    return text
 
 
 def postprocess_vietnam_plate(
@@ -299,6 +310,7 @@ __all__ = [
     "PlateCorrection",
     "VietnamPlateResult",
     "VietnamPostprocessConfig",
+    "has_vehicle_plate_family_mismatch",
     "postprocess_vietnam_plate",
     "preferred_family_for_vehicle_class",
 ]

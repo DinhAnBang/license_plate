@@ -54,6 +54,16 @@ def finalize_video_tracks(
             status, reason = "ok", None
         selected = buffer.selected(track_id)
         best = selected[0] if selected else None
+        all_candidates = buffer.all_candidates(track_id)
+        detection_confidence = (
+            best.candidate.plate_confidence
+            if best is not None
+            else (
+                max(item.candidate.plate_confidence for item in all_candidates)
+                if all_candidates
+                else None
+            )
+        )
         rows.append({
             "track_id": track_id,
             "vehicle": {
@@ -76,6 +86,11 @@ def finalize_video_tracks(
                 "format_valid": post.valid,
                 "format_reason": post.reason,
                 "confidence": round(fused.confidence, 6),
+                "detection_confidence": (
+                    round(detection_confidence, 6)
+                    if detection_confidence is not None
+                    else None
+                ),
                 "plate_observations": observation_count,
                 "best_bbox_xyxy": list(best.candidate.plate_bbox) if best else None,
                 "best_frame": best.candidate.frame_index if best else None,

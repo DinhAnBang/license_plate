@@ -22,11 +22,16 @@ def serialize_vehicle_result(result: FinalVehicleResult) -> dict[str, Any]:
         "raw_text": result.plate_text_raw,
         "normalized_text": result.plate_text_normalized,
         "text": result.plate_text,
-        "formatted": result.plate_text or None,
+        "formatted": result.plate_formatted,
         "format_family": result.plate_format_family,
         "format_valid": result.format_valid,
         "format_reason": result.format_reason,
         "confidence": round(result.ocr_confidence, 6),
+        "detection_confidence": (
+            round(result.plate_detection_confidence, 6)
+            if result.plate_detection_confidence is not None
+            else None
+        ),
         "plate_observations": result.plate_observation_count,
         "layout": result.plate_layout,
         "best_bbox_xyxy": list(result.best_plate_bbox) if result.best_plate_bbox else None,

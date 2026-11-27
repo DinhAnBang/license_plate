@@ -120,12 +120,25 @@ def _assign(
 class VehicleTracker:
     """Keep IDs through short gaps; weak detections only update existing IDs."""
 
-    def __init__(self, *, fps: float, config: VehicleTrackingConfig | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        fps: float,
+        config: VehicleTrackingConfig | None = None,
+        detection_interval_frames: int = 1,
+    ) -> None:
         if fps <= 0:
             raise ValueError("fps must be positive")
+        if detection_interval_frames < 1:
+            raise ValueError("detection_interval_frames must be positive")
         self.fps = float(fps)
         self.config = config or VehicleTrackingConfig()
-        self.max_lost_frames = max(1, round(self.fps * self.config.max_lost_seconds))
+        min_sparse_lost = 2 * detection_interval_frames if detection_interval_frames > 1 else 1
+        self.max_lost_frames = max(
+            1,
+            round(self.fps * self.config.max_lost_seconds),
+            min_sparse_lost,
+        )
         self.kalman = KalmanFilterXYAH()
         self._tracks: dict[int, _Track] = {}
         self._tentative: list[_Track] = []

@@ -5,13 +5,14 @@ from __future__ import annotations
 import json
 import time
 from collections import Counter, defaultdict
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import cv2
 
 from ..core.ocr_fusion import fuse_candidates
-from .ocr_stage import recognize_video_topk
+from .ocr_stage import recognize_video_topk, rescue_track_with_rectification
 from .plate_buffer import VideoBufferedPlate, VideoPlateBuffer
 from ..core.plate_quality import crop_plate_from_frame, score_plate_quality
 from .plate_stage import detect_frame_plate_candidates
@@ -30,6 +31,7 @@ def run_video(
     save_annotated: bool = False,
     save_topk_crops: bool = False,
     debug: bool | None = None,
+    write_json: bool = True,
 ) -> dict[str, Any]:
     """Run video stages once and optionally render from stored per-frame boxes."""
     source = Path(path)
@@ -58,6 +60,7 @@ def run_video(
         validation_config=video_config.validation,
         tracking_config=video_config.tracking,
         detection_interval_frames=video_config.vehicle_detection_interval_frames,
+        target_detection_interval_seconds=video_config.vehicle_detection_interval_seconds,
     ):
         last = observation
         vehicle_detection_frames += int(observation.vehicle_detection_ran)
@@ -87,6 +90,7 @@ def run_video(
                     observation,
                     pipeline.plate_detector,
                     track_ids=due_track_ids,
+                    roi_padding_ratio=video_config.plate_roi_padding_ratio,
                 ),
                 conflict_iou_threshold=video_config.ownership.conflict_iou_threshold,
                 overlap_over_smaller_threshold=video_config.ownership.overlap_over_smaller_threshold,
@@ -147,6 +151,37 @@ def run_video(
     rows = finalize_video_tracks(
         history, class_votes, plate_observations, buffer, fusion, pipeline.config,
     )
+    candidates_by_track: dict[int, list[Any]] = defaultdict(list)
+    for item in ocr_candidates:
+        candidates_by_track[item.track_id].append(item)
+    rescued_results: dict[int, Any] = {}
+    for row in rows:
+        track_id = int(row["track_id"])
+        if row["plate"]["status"] == "ok":
+            continue
+        selected_items = buffer.selected(track_id)
+        if not selected_items:
+            continue
+        rescued = rescue_track_with_rectification(
+            track_id,
+            selected_items,
+            candidates_by_track.get(track_id, ()),
+            pipeline.ocr_engine,
+            str(row["vehicle"]["class_name"]),
+            pipeline.config,
+        )
+        if rescued is not None:
+            rescued_results[track_id] = rescued
+    if rescued_results:
+        fusion = replace(
+            fusion,
+            results=tuple(
+                rescued_results.get(item.track_id, item) for item in fusion.results
+            ),
+        )
+        rows = finalize_video_tracks(
+            history, class_votes, plate_observations, buffer, fusion, pipeline.config,
+        )
     final_by_track = {int(item["track_id"]): item for item in rows}
     render_started = time.perf_counter()
     payload: dict[str, Any] = {
@@ -196,11 +231,12 @@ def run_video(
             getattr(pipeline.ocr_engine, "inference_count", 0) - ocr_calls_before
         ),
     }
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
-    payload["output_path"] = str(output_path)
+    if write_json:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+        payload["output_path"] = str(output_path)
     return payload
 
 

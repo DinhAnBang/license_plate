@@ -11,6 +11,8 @@ import cv2
 import numpy as np
 import onnxruntime as ort
 
+from .onnx_utils import create_onnx_session, default_providers
+
 
 VEHICLE_CLASSES = {
     2: "car",
@@ -67,10 +69,8 @@ class VehicleDetector:
         self.iou_threshold = float(iou_threshold)
         self.debug = debug
 
-        selected_providers = list(providers) if providers else self._default_providers()
-        self.session = ort.InferenceSession(
-            str(self.model_path), providers=selected_providers
-        )
+        selected_providers = list(providers) if providers else default_providers()
+        self.session = create_onnx_session(self.model_path, selected_providers)
         self.session_init_count = 1
 
         inputs = self.session.get_inputs()

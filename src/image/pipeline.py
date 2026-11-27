@@ -39,6 +39,7 @@ def run_image(
     save_annotated: bool = False,
     save_topk_crops: bool = False,
     debug: bool | None = None,
+    write_json: bool = True,
 ) -> dict[str, Any]:
     source = Path(path)
     image = cv2.imread(str(source), cv2.IMREAD_COLOR)
@@ -156,6 +157,7 @@ def run_image(
             best_plate_frame=None, postprocessed=normalized, fusion=None,
             ocr_candidate_count=int(ocr is not None),
             low_confidence_threshold=self.config.low_confidence_threshold,
+            plate_detection_confidence=plate.plate_confidence if plate else None,
         )
         row = serialize_vehicle_result(final)
         row["vehicle"]["bbox_xyxy"] = None if full_image_fallback else list(vehicle.bbox)
@@ -254,6 +256,7 @@ def run_image(
         if not cv2.imwrite(str(annotated_path), annotated):
             raise OSError(f"Could not write annotated image: {annotated_path}")
         payload["annotated_path"] = str(annotated_path)
-    _write_json(output_path, payload)
-    payload["output_path"] = str(output_path)
+    if write_json:
+        _write_json(output_path, payload)
+        payload["output_path"] = str(output_path)
     return payload

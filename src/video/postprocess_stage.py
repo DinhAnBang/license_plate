@@ -7,7 +7,8 @@ from dataclasses import dataclass
 
 from ..core.plate_postprocess import (
     VietnamPlateResult, VietnamPostprocessConfig,
-    postprocess_vietnam_plate, preferred_family_for_vehicle_class,
+    has_vehicle_plate_family_mismatch, postprocess_vietnam_plate,
+    preferred_family_for_vehicle_class,
 )
 
 
@@ -44,10 +45,8 @@ def postprocess_video_fused(
         char_confidences=char_confidences,
         preferred_family=preferred_family,
     )
-    family_mismatch = (
-        preferred_family is not None
-        and result.format_family is not None
-        and result.format_family != preferred_family
+    family_mismatch = has_vehicle_plate_family_mismatch(
+        vehicle_class_name, result.format_family,
     )
     if family_mismatch:
         return VideoPostprocessResult(

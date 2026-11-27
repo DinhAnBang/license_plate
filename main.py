@@ -107,6 +107,8 @@ def main(argv: list[str] | None = None) -> int:
             "save_topk_crops": args.save_topk_crops and not release_mode,
             "debug": args.debug if suffix in IMAGE_EXTENSIONS else args.debug and not release_mode,
         }
+        if release_mode:
+            kwargs["write_json"] = False
         with contextlib.redirect_stdout(sys.stderr):
             if suffix in IMAGE_EXTENSIONS:
                 result = pipeline.process_image(source, **kwargs)
@@ -139,6 +141,7 @@ def main(argv: list[str] | None = None) -> int:
                         min_confidence=pipeline.config.low_confidence_threshold,
                     ),
                 )
+            result["output_path"] = str(output)
         summary = result["summary"]
         print(f"Processed {result['input']['type']}: {source}", file=sys.stderr)
         print(

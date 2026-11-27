@@ -179,16 +179,47 @@ class VideoPlateBuffer:
             k_max=self.config.top_k,
             frame_gap=self.config.min_frame_gap,
         )
-        if primary:
+        fallback_pool = self._fallback.get(track_id, [])
+        if not primary:
+            if not fallback_pool:
+                return ()
+            return self._schedule(
+                fallback_pool,
+                k_max=min(self.config.top_k, self.config.fallback_top_k),
+                frame_gap=self.config.min_frame_gap,
+            )
+        if len(primary) >= self.config.top_k or not fallback_pool:
             return primary
 
-        fallback_pool = self._fallback.get(track_id, [])
-        if not fallback_pool:
-            return ()
-        return self._schedule(
-            fallback_pool,
-            k_max=min(self.config.top_k, self.config.fallback_top_k),
+        selected_frames = [item.candidate.frame_index for item in primary]
+        extra_pool = [
+            item
+            for item in fallback_pool
+            if all(
+                abs(item.candidate.frame_index - frame) >= self.config.min_frame_gap
+                for frame in selected_frames
+            )
+        ]
+        if not extra_pool:
+            return primary
+        extra = self._schedule(
+            extra_pool,
+            k_max=self.config.top_k - len(primary),
             frame_gap=self.config.min_frame_gap,
+        )
+        combined = list(primary) + list(extra)
+        return tuple(
+            sorted(
+                combined,
+                key=lambda item: (
+                    item.quality.total_score,
+                    item.quality.sharpness_score,
+                    item.candidate.plate_confidence,
+                    item.candidate.frame_index,
+                    item.candidate.candidate_index,
+                ),
+                reverse=True,
+            )
         )
 
 

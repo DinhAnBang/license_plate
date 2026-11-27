@@ -5,7 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ..core.ocr_fusion import FusedOCRResult
-from ..core.plate_postprocess import VietnamPlateResult
+from ..core.plate_postprocess import (
+    VietnamPlateResult,
+    has_vehicle_plate_family_mismatch,
+)
 from ..core.status import missing_evidence_status
 
 
@@ -36,6 +39,7 @@ class FinalVehicleResult:
     ocr_candidate_count: int
     format_valid: bool = False
     format_reason: str | None = None
+    plate_detection_confidence: float | None = None
 
 def finalize_vehicle(
     *,
@@ -54,13 +58,13 @@ def finalize_vehicle(
     fusion: FusedOCRResult | None,
     ocr_candidate_count: int,
     low_confidence_threshold: float = 0.50,
+    plate_detection_confidence: float | None = None,
 ) -> FinalVehicleResult:
     if identity_key != "vehicle_index":
         raise ValueError("image identity_key must be vehicle_index")
     confidence = postprocessed.fusion_confidence
-    family_mismatch = (
-        vehicle_class_name in {"car", "bus", "truck"}
-        and postprocessed.format_family == "motorbike_common"
+    family_mismatch = has_vehicle_plate_family_mismatch(
+        vehicle_class_name, postprocessed.format_family,
     )
     format_valid = postprocessed.format_valid and not family_mismatch
     format_reason = postprocessed.format_reason
@@ -109,6 +113,7 @@ def finalize_vehicle(
         ocr_candidate_count=ocr_candidate_count,
         format_valid=format_valid,
         format_reason=format_reason,
+        plate_detection_confidence=plate_detection_confidence,
     )
 
 
