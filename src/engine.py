@@ -31,14 +31,19 @@ def _response(result: dict[str, Any], request_id: str, media_type: str, elapsed_
         plate = item["plate"]
         ocr_confidence = float(plate["confidence"])
         detection_confidence = plate.get("detection_confidence")
-        plates.append({
+        plate_entry: dict[str, Any] = {
             "plate_text": license_text(plate),
             "detection_confidence": float(
                 detection_confidence if detection_confidence is not None else ocr_confidence
             ),
             "ocr_confidence": ocr_confidence,
             "crop_path": None,
-        })
+        }
+        if media_type == "image":
+            vehicle = item.get("vehicle", {})
+            plate_entry["vehicle_type"] = vehicle.get("class_name")
+            plate_entry["vehicle_type_source"] = vehicle.get("vehicle_type_source")
+        plates.append(plate_entry)
     return {
         "request_id": request_id,
         "status": "success",

@@ -28,6 +28,10 @@ from ..core.plate_postprocess import (
     postprocess_vietnam_plate,
     preferred_family_for_vehicle_class,
 )
+from .vehicle_inference import (
+    infer_preferred_family_from_plate,
+    infer_vehicle_type_from_plate,
+)
 from .vehicle_stage import detect_image_vehicles
 
 
@@ -137,18 +141,62 @@ def run_image(
         ocr = ocr_by_index.get(index)
         raw_text = ocr.raw_text if ocr else ""
         confidence = ocr.ocr_confidence if ocr else 0.0
+        if vehicle.class_name != "unknown":
+            preferred_family = preferred_family_for_vehicle_class(vehicle.class_name)
+        elif plate is not None and ocr is not None:
+            preferred_family = infer_preferred_family_from_plate(
+                plate.plate_class_name,
+                ocr.line_texts,
+                raw_text,
+                plate_bbox=plate.plate_bbox,
+            )
+        else:
+            preferred_family = None
         stage = time.perf_counter()
         normalized = postprocess_vietnam_plate(
             raw_text,
             confidence,
             self.config.vietnam,
             char_confidences=ocr.char_confidences if ocr else None,
-            preferred_family=preferred_family_for_vehicle_class(vehicle.class_name),
+            preferred_family=preferred_family,
         )
         postprocess_seconds += time.perf_counter() - stage
+        inferred_vehicle = (
+            infer_vehicle_type_from_plate(
+                plate.plate_class_name,
+                ocr.line_texts,
+                normalized,
+                plate_bbox=plate.plate_bbox,
+                plate_confidence=plate.plate_confidence,
+            )
+            if vehicle.class_name == "unknown" and plate is not None and ocr is not None
+            else None
+        )
+        if vehicle.class_name != "unknown":
+            effective_class_id = vehicle.class_id
+            effective_class_name = vehicle.class_name
+            vehicle_type_source = "detector"
+            finalizer_class_id = vehicle.class_id
+            finalizer_class_name = vehicle.class_name
+        elif inferred_vehicle is not None:
+            effective_class_id, effective_class_name = inferred_vehicle
+            vehicle_type_source = "plate_inference"
+            inferred_preferred = preferred_family_for_vehicle_class(effective_class_name)
+            if normalized.format_family is None or inferred_preferred == normalized.format_family:
+                finalizer_class_id = effective_class_id
+                finalizer_class_name = effective_class_name
+            else:
+                finalizer_class_id = vehicle.class_id
+                finalizer_class_name = vehicle.class_name
+        else:
+            effective_class_id = vehicle.class_id
+            effective_class_name = vehicle.class_name
+            vehicle_type_source = "unknown"
+            finalizer_class_id = vehicle.class_id
+            finalizer_class_name = vehicle.class_name
         final = finalize_vehicle(
             identity_key="vehicle_index", identity=index,
-            vehicle_class_id=vehicle.class_id, vehicle_class_name=vehicle.class_name,
+            vehicle_class_id=finalizer_class_id, vehicle_class_name=finalizer_class_name,
             first_frame=None, last_frame=None,
             vehicle_observation_count=0 if full_image_fallback else 1,
             plate_observation_count=int(plate is not None),
@@ -160,6 +208,9 @@ def run_image(
             plate_detection_confidence=plate.plate_confidence if plate else None,
         )
         row = serialize_vehicle_result(final)
+        row["vehicle"]["class_id"] = int(effective_class_id)
+        row["vehicle"]["class_name"] = effective_class_name
+        row["vehicle"]["vehicle_type_source"] = vehicle_type_source
         row["vehicle"]["bbox_xyxy"] = None if full_image_fallback else list(vehicle.bbox)
         row["vehicle"]["confidence"] = round(vehicle.confidence, 6)
         if full_image_fallback:

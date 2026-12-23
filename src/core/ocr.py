@@ -41,6 +41,7 @@ class OCRResult:
     raw_indices: tuple[int, ...] = ()
     raw_output_shape: tuple[int, ...] = ()
     status: str = "ok"
+    line_texts: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not isinstance(self.text, str):
@@ -668,6 +669,11 @@ class MicroCharNetOCR:
         if trace_out is not None:
             trace_out["sorting"] = sort_trace
         ordered_characters = tuple(character for line in lines for character in line)
+        line_texts = tuple(
+            "".join(character.char for character in line)
+            for line in lines
+            if line
+        )
         text = "".join(character.char for character in ordered_characters)
         char_confidences = tuple(
             float(character.confidence) for character in ordered_characters
@@ -681,6 +687,7 @@ class MicroCharNetOCR:
             raw_indices=raw_indices,
             raw_output_shape=tuple(int(value) for value in output_shape),
             status="ok" if ordered_characters else "empty",
+            line_texts=line_texts,
         )
         return result, ordered_characters
 

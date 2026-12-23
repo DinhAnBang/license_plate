@@ -28,6 +28,7 @@ class OCRPlateCandidate:
     char_confidences: tuple[float, ...] | None
     status: str = "ok"
     error: str | None = None
+    line_texts: tuple[str, ...] = ()
 
 
 def _candidate_failure(
@@ -104,6 +105,7 @@ def _ocr_one_candidate(
         char_confidences=result.char_confidences,
         status=result.status,
         error=None,
+        line_texts=result.line_texts,
     )
 
 
