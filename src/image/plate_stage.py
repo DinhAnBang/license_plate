@@ -1,5 +1,3 @@
-"""Adapt vehicle observations to plate detector ROIs and frame coordinates."""
-
 from __future__ import annotations
 
 import numpy as np
@@ -21,8 +19,6 @@ def detect_vehicle_plates(
     *,
     roi_padding_ratio: float = 0.0,
 ) -> list[ImagePlateCandidate]:
-    """Adapt all post-NMS plate detections to global-frame candidates."""
-
     frame_height, frame_width = frame.shape[:2]
     tight = crop_vehicle_roi(frame, vehicle.bbox)
     if tight is None:
@@ -61,8 +57,6 @@ def buffered_plate_candidate(
     crop: np.ndarray,
     quality: PlateQualityMetrics,
 ) -> BufferedPlateCandidate:
-    """Preserve one resolved plate and its crop for image OCR."""
-
     return BufferedPlateCandidate(
         frame_index=plate.frame_index, vehicle_index=plate.vehicle_index,
         plate_class_id=plate.plate_class_id,

@@ -1,5 +1,3 @@
-"""Still-image vehicle type inference from Vietnamese plate layout and OCR."""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -58,13 +56,6 @@ def infer_preferred_family_from_plate(
     *,
     plate_bbox: Sequence[int] | None = None,
 ) -> str | None:
-    """Infer ``car_common`` vs ``motorbike_common`` before plate postprocessing.
-
-    Both cars and motorcycles can use 2-row square (``vuong``) plates, so
-    row-level OCR counts (3+4/5 for 2-row cars vs 4+4/5 for 2-row motorcycles)
-    disambiguate 8-character plates such as ``60A/86888`` vs ``88F8/8888``.
-    """
-
     lines = _normalized_lines(line_texts, raw_text)
     if not lines:
         return None
@@ -97,8 +88,6 @@ def infer_vehicle_type_from_plate(
     plate_bbox: Sequence[int] | None = None,
     plate_confidence: float = 0.0,
 ) -> tuple[int, str] | None:
-    """Infer ``(class_id, class_name)`` when the vehicle detector returned ``unknown``."""
-
     lines = _normalized_lines(
         line_texts,
         postprocessed.corrected_text or postprocessed.raw_text,
@@ -125,8 +114,6 @@ def infer_vehicle_type_from_plate(
                 return _MOTORCYCLE_CLASS_ID, "motorcycle"
             return None
 
-    # Special/non-standard 1-row long plates (e.g. diplomatic/joint-venture)
-    # are still strictly 4-wheel vehicles in Vietnam.
     if (
         single_row_car
         and plate_confidence >= 0.40

@@ -1,5 +1,3 @@
-"""Still-image ALPR execution using shared detection and OCR stages."""
-
 from __future__ import annotations
 
 import time
@@ -78,8 +76,6 @@ def run_image(
         )
     full_image_fallback = detected_vehicle_count == 0
     if full_image_fallback:
-        # A clear plate must not be discarded just because the vehicle model
-        # misses an unusual viewpoint. No vehicle box/class is inferred here.
         for plate in self.plate_detector.detect(image):
             index = len(vehicles)
             vehicles.append(VehicleDetection(
@@ -100,7 +96,6 @@ def run_image(
                 plate_confidence=plate.confidence,
                 plate_bbox=plate.bbox,
             ))
-        # The full-image detector has already deduplicated its own detections.
         plate_candidates = tuple(raw)
         ownership_seconds = 0.0
     else:

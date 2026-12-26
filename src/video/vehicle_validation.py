@@ -1,9 +1,3 @@
-"""Validation of per-frame vehicle detections before tracking.
-
-The validator keeps every raw model detection and records why a detection is
-accepted or rejected. Rejected boxes remain available for diagnosis.
-"""
-
 from __future__ import annotations
 
 from collections import Counter
@@ -12,8 +6,6 @@ from dataclasses import dataclass
 from ..config import VehicleValidationConfig
 from ..core.vehicle_detector import VehicleDetection
 from ..core.plate_geometry import bbox_iou as _bbox_iou
-
-
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,8 +25,6 @@ def validate_frame_detections(
     frame_height: int,
     config: VehicleValidationConfig | None = None,
 ) -> tuple[ValidatedVehicleDetection, ...]:
-    """Validate detections without hiding any model output."""
-
     selected = config or VehicleValidationConfig()
     if frame_width <= 0 or frame_height <= 0:
         raise ValueError("frame dimensions must be positive")

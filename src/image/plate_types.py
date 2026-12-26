@@ -1,5 +1,3 @@
-"""Plate observation exchanged between detection, ownership and buffering."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass

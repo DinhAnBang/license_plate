@@ -1,17 +1,9 @@
-"""Minimum-cost assignment for the small detection matrices used by ALPR."""
-
 from __future__ import annotations
 
 import numpy as np
 
 
 def linear_sum_assignment(cost_matrix: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Return a minimum-cost assignment for a finite rectangular matrix.
-
-    This is the shortest augmenting path Hungarian algorithm. Detection and
-    tracking call it with square matrices that include unmatched choices.
-    """
-
     costs = np.asarray(cost_matrix, dtype=np.float64)
     if costs.ndim != 2:
         raise ValueError("Expected a 2D cost matrix")

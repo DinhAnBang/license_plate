@@ -1,5 +1,3 @@
-"""JSON representation of finalized ALPR domain results."""
-
 from __future__ import annotations
 
 from typing import Any

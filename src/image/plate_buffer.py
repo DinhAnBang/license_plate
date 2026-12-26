@@ -1,10 +1,3 @@
-"""Image plate-crop evidence objects.
-
-Temporal buffering and Top-K selection belong to the video pipeline and will
-be rebuilt under ``src/video``. The image pipeline only needs this immutable
-crop record to pass a detected plate into OCR.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass

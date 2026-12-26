@@ -1,5 +1,3 @@
-"""Geometry matching helpers used by the still-image ownership stage."""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -41,8 +39,6 @@ def iou_matrix(
     first: Sequence[_BoxItem] | np.ndarray,
     second: Sequence[_BoxItem] | np.ndarray,
 ) -> np.ndarray:
-    """Return all pairwise IoU similarities for two ``xyxy`` box sets."""
-
     first_boxes = _as_boxes(first)
     second_boxes = _as_boxes(second)
     if len(first_boxes) == 0 or len(second_boxes) == 0:
@@ -70,8 +66,6 @@ def iou_distance(
     tracks: Sequence[_BoxItem] | np.ndarray,
     detections: Sequence[_BoxItem] | np.ndarray,
 ) -> np.ndarray:
-    """Return IoU cost, defined as ``1 - IoU similarity``."""
-
     return 1.0 - iou_matrix(tracks, detections)
 
 
@@ -80,8 +74,6 @@ def apply_class_gate(
     tracks: Sequence[_ClassItem],
     detections: Sequence[_ClassItem],
 ) -> np.ndarray:
-    """Apply the legacy explicit class gate for compatibility-only callers."""
-
     costs = np.asarray(cost_matrix, dtype=np.float64).copy()
     if costs.shape != (len(tracks), len(detections)):
         raise ValueError(
@@ -101,8 +93,6 @@ def apply_class_gate(
 def fuse_detection_scores(
     cost_matrix: np.ndarray, detections: Sequence[_ScoredItem]
 ) -> np.ndarray:
-    """Fuse HIGH-detection confidence with IoU similarity."""
-
     costs = np.asarray(cost_matrix, dtype=np.float64)
     if costs.shape[1] != len(detections):
         raise ValueError("Detection count does not match cost-matrix columns")
@@ -116,13 +106,6 @@ def fuse_detection_scores(
 def linear_assignment(
     cost_matrix: np.ndarray, cost_limit: float
 ) -> tuple[list[tuple[int, int]], list[int], list[int]]:
-    """Solve a thresholded assignment exactly with the Hungarian algorithm.
-
-    ``cost_limit`` is a maximum cost, not a minimum IoU. An augmented matrix
-    gives every row and column an explicit unmatched option, so invalid pairs
-    cannot distort the feasible assignment.
-    """
-
     costs = np.asarray(cost_matrix, dtype=np.float64)
     if costs.ndim != 2:
         raise ValueError(f"Expected a 2D cost matrix, got {costs.shape}")
@@ -140,8 +123,6 @@ def linear_assignment(
         valid, costs, INF_COST
     )
 
-    # A real edge at exactly the limit remains marginally preferable to two
-    # unmatched edges. This also maximizes feasible match cardinality.
     unmatched_cost = (cost_limit + 1e-6) / 2.0
     augmented[
         np.arange(row_count), column_count + np.arange(row_count)

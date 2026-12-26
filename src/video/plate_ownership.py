@@ -1,5 +1,3 @@
-"""Video-only plate ownership and cross-track conflict resolution."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -32,10 +30,6 @@ def _ownership_score(candidate: VideoPlateCandidate) -> float:
     horizontal_offset = abs(plate_center_x - vehicle_center_x) / max(
         1.0, vehicle_width / 2.0
     )
-    # A plate found near the horizontal centre of a tight vehicle ROI is
-    # generally more trustworthy than the same plate found at the edge of a
-    # much larger neighbouring ROI. This is important when a close vehicle's
-    # detector box contains another vehicle entirely.
     center_alignment = max(0.0, 1.0 - min(1.0, horizontal_offset))
     plate_area = max(0, candidate.plate_bbox[2] - candidate.plate_bbox[0]) * max(
         0, candidate.plate_bbox[3] - candidate.plate_bbox[1]
@@ -56,12 +50,6 @@ def resolve_frame_plate_ownership(
     conflict_iou_threshold: float | None = None,
     overlap_over_smaller_threshold: float | None = None,
 ) -> tuple[VideoPlateDecision, ...]:
-    """Mark cross-track plate conflicts without discarding raw candidates.
-
-    Preserve every raw candidate in the decisions, but accept at most one
-    plate per track and frame after resolving cross-track conflicts.
-    """
-
     if conflict_iou_threshold is None or overlap_over_smaller_threshold is None:
         defaults = VideoPlateOwnershipConfig()
         if conflict_iou_threshold is None:

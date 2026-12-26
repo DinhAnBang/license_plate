@@ -1,5 +1,3 @@
-"""Release-only video JSON; complete per-track evidence stays in the core result."""
-
 from __future__ import annotations
 
 import json

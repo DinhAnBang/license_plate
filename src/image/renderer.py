@@ -1,5 +1,3 @@
-"""Image annotation helpers; no detection or OCR decisions."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -23,8 +21,6 @@ def draw_quad(
     color: tuple[int, int, int],
     thickness: int = 2,
 ) -> None:
-    """Draw a rectification quadrilateral on a still-image debug frame."""
-
     if len(quad) != 4:
         return
     points = np.rint(np.asarray(quad, dtype=np.float32)).astype(np.int32)
@@ -46,8 +42,6 @@ def write_customer_annotated_image(
     *,
     min_confidence: float | None = None,
 ) -> None:
-    """Write a release image containing only accepted plate results."""
-
     frame = cv2.imread(str(source), cv2.IMREAD_COLOR)
     if frame is None or frame.size == 0:
         raise ValueError(f"Could not decode image: {source}")

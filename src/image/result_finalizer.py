@@ -1,5 +1,3 @@
-"""Final public result for one detected image vehicle."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass

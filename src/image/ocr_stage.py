@@ -1,5 +1,3 @@
-"""OCR candidate orchestration over retained plate crops."""
-
 from __future__ import annotations
 
 import logging
@@ -13,8 +11,6 @@ LOGGER = logging.getLogger(__name__)
 
 @dataclass(frozen=True, slots=True)
 class OCRPlateCandidate:
-    """V4 retained candidate plus one independent V5 OCR result."""
-
     vehicle_index: int
     frame_index: int
     rank: int
@@ -69,9 +65,9 @@ def _ocr_one_candidate(
             exc,
         )
         if hasattr(ocr, "_counters"):
-            ocr._counters.failure_count += 1  # type: ignore[attr-defined]
+            ocr._counters.failure_count += 1
         return _candidate_failure(candidate, rank, "decode_failed", str(exc))
-    except Exception as exc:  # noqa: BLE001 - isolate one bad image crop
+    except Exception as exc:
         if debug:
             logger.exception(
                 "OCR inference failed: vehicle_index=%s rank=%s frame=%s",
@@ -88,7 +84,7 @@ def _ocr_one_candidate(
                 exc,
             )
         if hasattr(ocr, "_counters"):
-            ocr._counters.failure_count += 1  # type: ignore[attr-defined]
+            ocr._counters.failure_count += 1
         return _candidate_failure(candidate, rank, "decode_failed", str(exc))
 
     return OCRPlateCandidate(
@@ -115,13 +111,6 @@ def run_ocr_on_image_candidates(
     logger: logging.Logger | None = None,
     debug: bool = False,
 ) -> tuple[OCRPlateCandidate, ...]:
-    """OCR resolved image plates once each, with rank 1 and no tracking state.
-
-    ``vehicle_index`` on these adapter candidates is only an image-detection ID
-    supplied by the image caller.  This function does not vote, fuse, or
-    compare detections across frames.
-    """
-
     logger = logger or LOGGER
     results: list[OCRPlateCandidate] = []
     for candidate in candidates:

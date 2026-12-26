@@ -1,9 +1,3 @@
-"""Stateful image plate ownership using relative geometry and history.
-
-This resolver consumes raw per-track plate candidates, resolves one frame at a
-time, and updates bounded history only from trusted ownership decisions.
-"""
-
 from __future__ import annotations
 
 import time
@@ -32,15 +26,11 @@ BBox = tuple[int, int, int, int]
 
 @dataclass(frozen=True, slots=True)
 class RelativePlateGeometry:
-    """Plate location and scale normalized by its parent vehicle bbox."""
-
     center_x: float
     center_y: float
     relative_width: float
     relative_height: float
     relative_area: float
-
-
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,8 +95,6 @@ def compute_relative_geometry(
     plate_bbox: BBox,
     vehicle_bbox: BBox,
 ) -> RelativePlateGeometry:
-    """Return finite plate geometry normalized by a vehicle bbox."""
-
     if not _valid_bbox(vehicle_bbox):
         raise ValueError(f"vehicle_bbox must have positive finite area: {vehicle_bbox}")
     if not _valid_bbox(plate_bbox):
@@ -136,8 +124,6 @@ def _clamp_score(value: float) -> float:
 
 
 class TemporalPlateOwnershipResolver:
-    """Resolve raw per-track candidates while learning bounded track history."""
-
     def __init__(self, config: TemporalPlateOwnershipConfig | None = None) -> None:
         self.config = config or TemporalPlateOwnershipConfig()
         self._history: dict[int, deque[RelativePlateGeometry]] = {}
@@ -149,13 +135,9 @@ class TemporalPlateOwnershipResolver:
 
     @property
     def history(self) -> dict[int, tuple[RelativePlateGeometry, ...]]:
-        """Expose immutable snapshots for debug/tests."""
-
         return {vehicle_index: tuple(values) for vehicle_index, values in self._history.items()}
 
     def cleanup(self, active_vehicle_indices: Iterable[int]) -> None:
-        """Drop histories for image vehicle indices no longer present."""
-
         active = {int(vehicle_index) for vehicle_index in active_vehicle_indices}
         for vehicle_index in tuple(self._history):
             if vehicle_index not in active:
@@ -166,8 +148,6 @@ class TemporalPlateOwnershipResolver:
         frame_index: int,
         candidates: Sequence[ImagePlateCandidate],
     ) -> TemporalPlateOwnershipResolution:
-        """Resolve one frame of raw candidates and safely update history."""
-
         started = time.perf_counter()
         if frame_index < 0:
             raise ValueError("frame_index must be non-negative")
@@ -219,11 +199,6 @@ class TemporalPlateOwnershipResolver:
             state.rejected_by_history for state in states
         )
 
-        # First cluster observations of the same physical plate.  Selection is
-        # then a one-to-one assignment between tracks and physical plates.  A
-        # same-track edge must not join two physical groups: doing that makes
-        # the transitive component swallow both nearby vehicles and retain
-        # only one plate for the whole frame.
         group_by_state_id: dict[int, int] = {}
         for group_index, group in enumerate(groups):
             for state in group:
@@ -250,9 +225,6 @@ class TemporalPlateOwnershipResolver:
                     )
                     state.owner_score = self._owner_score(state)
 
-        # Distinct physical groups offered to the same track are also a
-        # selection conflict, even though they must stay separate for the
-        # global one-to-one assignment above.
         groups_by_vehicle: dict[int, set[int]] = {}
         for state in eligible_states:
             groups_by_vehicle.setdefault(state.candidate.vehicle_index, set()).add(
@@ -400,8 +372,6 @@ class TemporalPlateOwnershipResolver:
         return float(np.exp(-deviation)), samples, True
 
     def _is_temporal_outlier(self, state: _CandidateState) -> bool:
-        """Reject a mature track candidate that jumps away from plate history."""
-
         if not state.history_reliable:
             return False
         history = self._history.get(state.candidate.vehicle_index)
@@ -435,8 +405,6 @@ class TemporalPlateOwnershipResolver:
     def _conflict_groups(
         self, states: Sequence[_CandidateState]
     ) -> list[list[_CandidateState]]:
-        """Cluster observations that refer to the same physical plate."""
-
         parents = list(range(len(states)))
 
         def find(index: int) -> int:
@@ -489,8 +457,6 @@ class TemporalPlateOwnershipResolver:
     def _assign_tracks_to_plate_groups(
         self, groups: Sequence[Sequence[_CandidateState]]
     ) -> list[_CandidateState]:
-        """Return the best one-to-one track/physical-plate assignment."""
-
         vehicle_indices = sorted(
             {state.candidate.vehicle_index for group in groups for state in group}
         )

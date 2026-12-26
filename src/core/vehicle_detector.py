@@ -1,5 +1,3 @@
-"""ONNX Runtime vehicle detector for the Phase 1 YOLO26n model."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -24,8 +22,6 @@ VEHICLE_CLASSES = {
 
 @dataclass(frozen=True, slots=True)
 class VehicleDetection:
-    """One vehicle bounding box in coordinates of the original image."""
-
     class_id: int
     class_name: str
     confidence: float
@@ -42,12 +38,6 @@ class _LetterboxInfo:
 
 
 class VehicleDetector:
-    """Detect COCO car, motorcycle, bus, and truck classes with ONNX Runtime.
-
-    The ONNX session is created once in ``__init__`` and reused by every call
-    to :meth:`detect`.
-    """
-
     def __init__(
         self,
         model_path: str | Path = "models/vehicle/yolo26n.onnx",
@@ -121,8 +111,6 @@ class VehicleDetector:
                 f"Expected float32 input, got {self.input_info.type}"
             )
 
-        # Inspected model output is [1, 84, 8400]: four xywh values followed
-        # by 80 COCO class scores. It has no separate objectness channel.
         shape = self.output_info.shape
         if len(shape) != 3 or shape[1] != 84:
             raise ValueError(
@@ -198,8 +186,6 @@ class VehicleDetector:
         return tensor, info
 
     def detect(self, image: np.ndarray) -> list[VehicleDetection]:
-        """Return every valid vehicle found in a BGR image/frame."""
-
         processing_started = time.perf_counter()
         tensor, letterbox = self._preprocess(image)
         inference_started = time.perf_counter()

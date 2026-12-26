@@ -1,5 +1,3 @@
-"""Finalize every non-duplicate video track without discarding failures."""
-
 from __future__ import annotations
 
 from collections import Counter

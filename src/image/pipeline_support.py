@@ -1,5 +1,3 @@
-"""Debug evidence, timing and JSON helpers for the image pipeline."""
-
 from __future__ import annotations
 
 import json

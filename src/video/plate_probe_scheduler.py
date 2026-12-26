@@ -1,5 +1,3 @@
-"""Choose when a tracked vehicle needs another plate-model probe."""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -18,12 +16,6 @@ class _ProbeState:
 
 
 class PlateProbeScheduler:
-    """Probe on measured frames, then pause when enough good crops exist.
-
-    The cooldown can end early if the vehicle grows substantially; a
-    reidentified track is probed immediately. OCR remains a separate final step.
-    """
-
     def __init__(self, config: VideoConfig) -> None:
         self.config = config
         self._states: dict[int, _ProbeState] = {}

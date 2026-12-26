@@ -1,5 +1,3 @@
-"""Second-pass video renderer; reads stored per-frame geometry only."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -12,7 +10,6 @@ from .source import VideoReader
 
 
 def plate_label(row: Mapping[str, object]) -> str | None:
-    """Valid format wins; uncertain OCR remains visibly unformatted."""
     plate = row["plate"]
     if plate["format_valid"] and plate["formatted"]:
         return str(plate["formatted"])
@@ -33,7 +30,7 @@ def render_video_frame(
     for vehicle in frame_record["vehicles"]:
         track_id = int(vehicle["track_id"])
         if track_id not in final_by_track:
-            continue  # duplicate removed by the existing tracker
+            continue
         x1, y1, x2, y2 = (int(value) for value in vehicle["bbox_xyxy"])
         cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 200, 0), 2)
         label = f"ID {track_id}"
@@ -65,7 +62,6 @@ def write_annotated_video(
     *,
     mode: str = "customer",
 ) -> int:
-    """Decode again to draw; no detector/OCR/fusion calls in this pass."""
     if mode not in {"customer", "debug"}:
         raise ValueError("render mode must be customer or debug")
     output_path = Path(destination)

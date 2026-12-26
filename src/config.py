@@ -1,5 +1,3 @@
-"""Explicit image and video production configuration."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -93,8 +91,6 @@ class TemporalPlateOwnershipConfig:
 
 @dataclass(frozen=True, slots=True)
 class VehicleTrackingConfig:
-    """Detection bands and matching gates; time limits are FPS aware."""
-
     low_confidence: float = 0.10
     high_confidence: float = 0.35
     new_track_confidence: float = 0.40
@@ -109,7 +105,6 @@ class VehicleTrackingConfig:
     duplicate_iou_threshold: float = 0.75
     active_duplicate_iou_threshold: float = 0.90
     active_duplicate_min_frames: int = 2
-    # Retained for old callers; appearance matching is disabled.
     archive_seconds: float = 10.0
     reidentification_similarity: float = 0.80
     reidentification_min_confidence: float = 0.50
@@ -151,8 +146,6 @@ class VehicleTrackingConfig:
 
 @dataclass(frozen=True, slots=True)
 class VehicleValidationConfig:
-    """Conservative geometry and confidence checks for video detections."""
-
     min_confidence: float = 0.50
     min_width_pixels: int = 8
     min_height_pixels: int = 8

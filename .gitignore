@@ -31,3 +31,5 @@ dist/
 app.py
 
 report_diagrams
+
+.vscode/

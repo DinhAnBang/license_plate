@@ -1,9 +1,3 @@
-"""Constant velocity Kalman filter for video vehicle boxes.
-
-State: centre x/y, aspect ratio, height, and their four velocities.
-Measurements contain only the first four values.
-"""
-
 from __future__ import annotations
 
 import numpy as np
@@ -25,8 +19,6 @@ def xyah_to_xyxy(value: np.ndarray) -> tuple[float, float, float, float]:
 
 
 class KalmanFilterXYAH:
-    """One-frame predict and measured-box update."""
-
     def __init__(self) -> None:
         self.motion = np.eye(8, dtype=np.float64)
         self.motion[:4, 4:] = np.eye(4)

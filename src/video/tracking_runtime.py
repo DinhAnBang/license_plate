@@ -1,5 +1,3 @@
-"""Reusable video detection, validation, and tracking runtime."""
-
 from __future__ import annotations
 
 from collections.abc import Iterator
@@ -22,8 +20,6 @@ from .vehicle_validation import (
 
 @dataclass(frozen=True, slots=True)
 class TrackedVideoObservation:
-    """One decoded frame after vehicle validation and tracking."""
-
     frame_index: int
     timestamp_seconds: float
     image: np.ndarray
@@ -57,8 +53,6 @@ def iter_tracked_video_frames(
     max_frames: int | None = None,
     copy_history_per_frame: bool = False,
 ) -> Iterator[TrackedVideoObservation]:
-    """Yield one shared vehicle-tracking result per video frame."""
-
     if detection_interval_frames < 1:
         raise ValueError("detection_interval_frames must be positive")
     if target_detection_interval_seconds is not None and target_detection_interval_seconds <= 0.0:

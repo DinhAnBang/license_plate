@@ -1,10 +1,3 @@
-"""V6 temporal fusion for raw MicroCharNet OCR candidates.
-
-V6 combines the independent OCR observations already retained by V4/V5.  It
-does not change OCR detections, apply plate-format rules, or normalize the
-result into a Vietnamese plate representation.  The output remains raw text.
-"""
-
 from __future__ import annotations
 
 import time
@@ -39,8 +32,6 @@ def _as_char_confidences(value: Any) -> tuple[float, ...] | None:
 
 @dataclass(frozen=True, slots=True)
 class OCRFusionCandidate:
-    """The small evidence object consumed by V6."""
-
     track_id: int
     frame_index: int
     rank: int
@@ -67,8 +58,6 @@ class OCRFusionCandidate:
 
     @property
     def weight(self) -> float:
-        """The default V6 evidence weight: OCR confidence times quality."""
-
         if self.raw_text == "":
             return 0.0
         return _clamp(self.ocr_confidence * self.quality_score)
@@ -76,8 +65,6 @@ class OCRFusionCandidate:
 
 @dataclass(frozen=True, slots=True)
 class OCRFusionConfig:
-    """Configurable V6 constants; none encode a plate-format rule."""
-
     exact_consensus_threshold: float = 0.65
     include_plate_confidence: bool = False
     confidence_consensus_weight: float = 0.50
@@ -124,8 +111,6 @@ class AlignmentContribution:
 
 @dataclass(frozen=True, slots=True)
 class AlignmentColumnVote:
-    """The weights already used to select one aligned output column."""
-
     position: int
     reference_token: str
     selected_token: str
@@ -136,8 +121,6 @@ class AlignmentColumnVote:
 
 @dataclass(frozen=True, slots=True)
 class FusedOCRResult:
-    """Compact production result plus deterministic diagnostic fields."""
-
     track_id: int
     raw_text: str
     confidence: float
@@ -200,8 +183,6 @@ class _AlignedCandidate:
 def candidate_weight(
     candidate: OCRFusionCandidate, include_plate_confidence: bool = False
 ) -> float:
-    """Return a clamped evidence weight without using rank."""
-
     if candidate.raw_text == "":
         return 0.0
     weight = candidate.ocr_confidence * candidate.quality_score
@@ -271,8 +252,6 @@ def _candidate_from_object(
 
 
 def levenshtein_distance(left: str, right: str) -> int:
-    """Return the standard insertion/deletion/substitution distance."""
-
     if left == right:
         return 0
     if len(left) < len(right):
@@ -370,8 +349,6 @@ def _weighted_medoid(
 
 
 def align_pair(reference: str, candidate: str) -> tuple[tuple[str, str], ...]:
-    """Needleman-Wunsch-style deterministic global alignment."""
-
     rows = len(reference) + 1
     columns = len(candidate) + 1
     costs = [[0] * columns for _ in range(rows)]
@@ -392,9 +369,6 @@ def align_pair(reference: str, candidate: str) -> tuple[tuple[str, str], ...]:
             left = costs[row][column - 1] + 1
             best = min(diagonal, up, left)
             costs[row][column] = best
-            # Prefer a real character match/substitution, then a reference
-            # deletion, then a candidate insertion. This is deterministic and
-            # keeps equal strings aligned without inventing a gap.
             if diagonal == best:
                 parents[row][column] = "diag"
             elif up == best:
@@ -417,7 +391,7 @@ def align_pair(reference: str, candidate: str) -> tuple[tuple[str, str], ...]:
         elif operation == "left":
             aligned.append((GAP, candidate[column - 1]))
             column -= 1
-        else:  # pragma: no cover - guarded by the initialized matrix
+        else:
             raise RuntimeError("alignment backtracking reached an uninitialized cell")
     aligned.reverse()
     return tuple(aligned)
@@ -461,7 +435,7 @@ def _choose_character(
     best_weight = max(character_weights.values())
     best = [char for char, weight in character_weights.items() if abs(weight - best_weight) <= 1e-12]
     if reference_character in best:
-        return reference_character  # type: ignore[return-value]
+        return reference_character
     return min(best)
 
 
@@ -631,12 +605,12 @@ def _exact_char_confidences(
     weight_sum = sum(weights)
     if weight_sum <= 0.0:
         return tuple(
-            _clamp(sum(item.char_confidences[pos] for item in matching) / len(matching))  # type: ignore[index]
+            _clamp(sum(item.char_confidences[pos] for item in matching) / len(matching))
             for pos in range(text_length)
         )
     return tuple(
         _clamp(
-            sum(w * item.char_confidences[pos] for w, item in zip(weights, matching))  # type: ignore[index]
+            sum(w * item.char_confidences[pos] for w, item in zip(weights, matching))
             / weight_sum
         )
         for pos in range(text_length)
@@ -696,8 +670,6 @@ def fuse_track(
     candidates: Iterable[OCRFusionCandidate | Mapping[str, Any] | Any],
     config: OCRFusionConfig | None = None,
 ) -> FusedOCRResult:
-    """Fuse all V5 candidates belonging to one vehicle track."""
-
     config = config or OCRFusionConfig()
     normalized = tuple(
         sorted(
@@ -826,8 +798,6 @@ def fuse_candidates(
     track_ids: Iterable[int] | None = None,
     config: OCRFusionConfig | None = None,
 ) -> OCRFusionReport:
-    """Fuse candidates grouped by track and return V6 metrics/timings."""
-
     config = config or OCRFusionConfig()
     started = time.perf_counter()
     grouped: dict[int, list[Any]] = defaultdict(list)

@@ -1,5 +1,3 @@
-"""Production two-pass video ALPR orchestration."""
-
 from __future__ import annotations
 
 import json
@@ -33,7 +31,6 @@ def run_video(
     debug: bool | None = None,
     write_json: bool = True,
 ) -> dict[str, Any]:
-    """Run video stages once and optionally render from stored per-frame boxes."""
     source = Path(path)
     output_path = pipeline._output_path(source, output)
     artifact_stem = pipeline._artifact_stem(source, output_path, output)

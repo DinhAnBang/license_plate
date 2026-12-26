@@ -1,5 +1,3 @@
-"""Small customer-facing output derived from the full development result."""
-
 from __future__ import annotations
 
 import json
@@ -12,12 +10,6 @@ from ..core.customer_result import is_customer_result, license_text as _license_
 def build_customer_payload(
     result: dict[str, Any], *, min_confidence: float | None = None,
 ) -> dict[str, Any]:
-    """Reduce the internal result to the release/EXE JSON contract.
-
-    Development output remains unchanged.  The public confidence is the final
-    plate/OCR fusion confidence produced by the complete pipeline.
-    """
-
     if min_confidence is not None and not 0.0 <= min_confidence <= 1.0:
         raise ValueError("min_confidence must be in [0, 1]")
 
@@ -48,8 +40,6 @@ def build_customer_payload(
 
 
 def write_customer_json(path: str | Path, payload: dict[str, Any]) -> None:
-    """Write UTF-8 customer JSON with stable human-readable formatting."""
-
     output_path = Path(path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(

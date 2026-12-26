@@ -1,5 +1,3 @@
-"""Persistent JSON-lines interface for the C# application."""
-
 from __future__ import annotations
 
 import contextlib
@@ -80,8 +78,6 @@ def _handle(request: Any, pipeline: ALPRPipeline) -> tuple[dict[str, Any], bool]
         extensions = IMAGE_EXTENSIONS if media_type == "image" else VIDEO_EXTENSIONS if media_type == "video" else None
         if extensions is None or source.suffix.lower() not in extensions:
             raise ValueError(f"Unsupported type or extension: {media_type}, {source.suffix}")
-        # Write each request's files beside the executable, as with an
-        # initial --input PATH. The suffix prevents same-second collisions.
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         output_dir = application_directory() / f"{source.stem}_{timestamp}_{uuid4().hex[:8]}"
         output = output_dir / f"{source.stem}.json"
@@ -109,7 +105,6 @@ def _handle(request: Any, pipeline: ALPRPipeline) -> tuple[dict[str, Any], bool]
 def run_input_stream(device: str = "auto", *, pipeline: ALPRPipeline | None = None,
                      debug: bool = False, input_stream: TextIO | None = None,
                      output_stream: TextIO | None = None) -> int:
-    """Keep model sessions alive and process requests until shutdown or stdin EOF."""
     incoming = input_stream if input_stream is not None else sys.stdin
     outgoing = output_stream if output_stream is not None else sys.stdout
     _emit(outgoing, {"event": "starting"})

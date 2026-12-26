@@ -1,5 +1,3 @@
-"""Production image/video ALPR pipeline using the three ONNX models."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -20,8 +18,6 @@ VIDEO_EXTENSIONS = frozenset({".mp4", ".avi", ".mov", ".mkv"})
 
 
 class ALPRPipeline:
-    """Load detector/OCR sessions once, then process independent inputs."""
-
     def __init__(
         self,
         config: PipelineConfig | None = None,
@@ -102,8 +98,6 @@ class ALPRPipeline:
 
     @staticmethod
     def _artifact_stem(source: Path, output_path: Path, output: str | Path | None) -> str:
-        """Use one shared prefix for default JSON and media artifacts."""
-
         return output_path.stem if output is None else source.stem
 
     def process_image(

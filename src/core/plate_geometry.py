@@ -1,5 +1,3 @@
-"""Pure bounding-box geometry shared by image and video plate stages."""
-
 from __future__ import annotations
 
 from math import isfinite
@@ -66,7 +64,7 @@ def clip_bbox(bbox: BBox, width: int, height: int) -> BBox:
     return tuple(
         max(0, min(limit, int(value)))
         for value, limit in zip(bbox, (width, height, width, height))
-    )  # type: ignore[return-value]
+    )
 
 
 def bbox_inside(inner: BBox, outer: BBox) -> bool:
@@ -113,7 +111,6 @@ def local_bbox_to_global(
     *,
     clip_to_vehicle: bool = False,
 ) -> BBox:
-    """Map ROI coordinates, preserving each pipeline's existing clipping policy."""
     if frame_width <= 0 or frame_height <= 0:
         raise ValueError("frame dimensions must be greater than zero")
     if clip_to_vehicle:

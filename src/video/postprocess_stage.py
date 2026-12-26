@@ -1,5 +1,3 @@
-"""Conservative video adapter for the existing Vietnamese plate postprocessor."""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -29,12 +27,6 @@ def postprocess_video_fused(
     config: VietnamPostprocessConfig | None = None,
     char_confidences: Sequence[float] | None = None,
 ) -> VideoPostprocessResult:
-    """Never infer characters or call postprocessing for a track without OCR.
-
-    Direct callers without aligned character confidences leave
-    ``char_confidences=None``; full fusion supplies per-column confidences so
-    isolated low-confidence noise glyphs (e.g. plate screws) can be pruned.
-    """
     if raw_text is None or not raw_text.strip():
         return VideoPostprocessResult("no_ocr", "no_ocr_candidates", False, None, None)
     preferred_family = preferred_family_for_vehicle_class(vehicle_class_name)

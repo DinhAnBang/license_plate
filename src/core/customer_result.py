@@ -1,5 +1,3 @@
-"""Shared release-output eligibility and text selection."""
-
 from __future__ import annotations
 
 from typing import Any

@@ -1,15 +1,3 @@
-"""Geometry-aware rectification for still-image plate crops.
-
-The production plate detector currently returns axis-aligned boxes.  That is
-enough to locate a plate, but it is not enough to give OCR a front-facing
-image when the plate is rotated or viewed obliquely.  This module keeps that
-detector contract and performs a conservative second-stage quadrilateral
-search inside the detected crop.
-
-This module intentionally lives under ``src.image``.  The video pipeline is
-left unchanged until it has an image-quality evaluation for the extra work.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -31,8 +19,6 @@ _MIN_RECTIFY_CROP_HEIGHT = 24
 
 @dataclass(frozen=True, slots=True)
 class PlateRectificationResult:
-    """The crop passed to OCR plus explainable geometry evidence."""
-
     crop: np.ndarray
     applied: bool
     method: str
@@ -61,8 +47,6 @@ def _validate_crop(crop: np.ndarray) -> None:
 
 
 def _order_quad(points: np.ndarray) -> np.ndarray | None:
-    """Return convex points in ``top-left, top-right, bottom-right, bottom-left`` order."""
-
     raw = np.asarray(points, dtype=np.float32).reshape(-1, 2)
     if raw.shape != (4, 2) or not np.isfinite(raw).all():
         return None
@@ -73,9 +57,6 @@ def _order_quad(points: np.ndarray) -> np.ndarray | None:
     start = int(np.argmin(ordered[:, 0] + ordered[:, 1]))
     ordered = np.roll(ordered, -start, axis=0)
 
-    # In image coordinates TL -> TR -> BR is a positive cross product.  The
-    # angle sort above normally has this orientation, but make it explicit so
-    # strongly rotated quadrilaterals cannot be self-mapped.
     first = ordered[1] - ordered[0]
     second = ordered[2] - ordered[1]
     if float(first[0] * second[1] - first[1] * second[0]) < 0.0:
@@ -91,12 +72,10 @@ def _edge_lengths(points: np.ndarray) -> tuple[float, float, float, float]:
     return tuple(
         float(np.linalg.norm(points[(index + 1) % 4] - points[index]))
         for index in range(4)
-    )  # type: ignore[return-value]
+    )
 
 
 def _orientation_metrics(points: np.ndarray) -> tuple[float, float, float]:
-    """Measure rotation, sideways lean, and trapezoidal distortion."""
-
     top, right, bottom, left = _edge_lengths(points)
     top_edge = points[1] - points[0]
     bottom_edge = points[2] - points[3]
@@ -145,9 +124,6 @@ def _layout_score(aspect_ratio: float, layout: str) -> float:
     if not isfinite(aspect_ratio) or aspect_ratio <= 0.0:
         return 0.0
     expected = 1.0 if layout == "vuong" else 3.5
-    # Use log distance so both a too-wide and a too-narrow candidate are
-    # penalized symmetrically.  Perspective can still move the ratio away
-    # from the nominal layout, hence this is a soft score rather than a gate.
     return float(exp(-abs(log(aspect_ratio / expected)) / 0.75))
 
 
@@ -190,8 +166,6 @@ def _candidate_score(
         )
         for point in points
     ]
-    # A thresholded empty/flat crop often produces the crop boundary as a
-    # perfect quadrilateral.  It is not a plate and must remain a fallback.
     if all(on_edge):
         return 0.0
 
@@ -203,9 +177,6 @@ def _candidate_score(
     if brightness_score < 0.15:
         return 0.0
 
-    # Prefer a plate-sized region over a contour that has swallowed most of
-    # the detector crop, while allowing a tight detector crop to be mostly
-    # occupied by the plate.
     area_score = float(np.clip(1.0 - abs(area_ratio - 0.52) / 0.55, 0.0, 1.0))
     return float(
         0.48 * shape_score
@@ -217,8 +188,6 @@ def _candidate_score(
 
 def _threshold_masks(gray: np.ndarray) -> list[np.ndarray]:
     masks: list[np.ndarray] = []
-    # Vietnamese plates are normally bright against the vehicle, but using a
-    # small threshold sweep is more reliable than hard-coding one exposure.
     for threshold in range(80, 221, 20):
         masks.append(cv2.threshold(gray, threshold, 255, cv2.THRESH_BINARY)[1])
     masks.append(
@@ -267,8 +236,6 @@ def _find_best_quad(crop: np.ndarray, layout: str) -> _QuadCandidate | None:
                     continue
                 if best is None or score > best.score:
                     best = _QuadCandidate(points=points, score=score)
-                # A tighter epsilon for the same contour is not useful once
-                # it has produced a valid convex quadrilateral.
                 break
     return best
 
@@ -315,14 +282,6 @@ def rectify_plate_crop(
     crop: np.ndarray,
     plate_layout: str = "vuong",
 ) -> PlateRectificationResult:
-    """Rectify a still-image plate crop, or return the original crop safely.
-
-    The detector's axis-aligned crop remains the fallback.  A candidate is
-    accepted only when its contour is a sufficiently plate-like convex
-    quadrilateral, which prevents ordinary vehicle/background edges from
-    being blindly warped into OCR input.
-    """
-
     _validate_crop(crop)
     if plate_layout not in {"dai", "vuong"}:
         raise ValueError("plate_layout must be 'dai' or 'vuong'")

@@ -1,5 +1,3 @@
-"""Detect plate candidates inside tracked video vehicles."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -16,8 +14,6 @@ BBox = tuple[int, int, int, int]
 
 @dataclass(frozen=True, slots=True)
 class VideoPlateCandidate:
-    """One plate candidate in frame coordinates and its tracked vehicle."""
-
     frame_index: int
     candidate_index: int
     track_id: int
@@ -34,14 +30,6 @@ class VideoPlateCandidate:
 
 
 def _local_bbox_to_global(local_bbox: BBox, parent_bbox: BBox, frame: np.ndarray) -> BBox:
-    """Map a plate bbox from vehicle-ROI coordinates to frame coordinates.
-
-    The plate model is expected to return coordinates inside the ROI, but a
-    malformed prediction must not escape that ROI. Clamp in local
-    coordinates first, then translate. Clamping only to the full frame would
-    allow a plate prediction to be assigned outside its vehicle bbox.
-    """
-
     frame_height, frame_width = frame.shape[:2]
     return local_bbox_to_global(
         local_bbox, parent_bbox, frame_width, frame_height, clip_to_vehicle=True,
@@ -55,8 +43,6 @@ def detect_frame_plate_candidates(
     *,
     roi_padding_ratio: float = 0.0,
 ) -> tuple[VideoPlateCandidate, ...]:
-    """Run the plate model on every accepted tracked vehicle ROI."""
-
     frame_height, frame_width = observation.image.shape[:2]
     candidates: list[VideoPlateCandidate] = []
     for tracked in observation.tracked:

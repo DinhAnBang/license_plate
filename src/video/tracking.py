@@ -1,5 +1,3 @@
-"""Kalman based, two pass vehicle tracking for the video pipeline."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -17,8 +15,6 @@ from .tracking_kalman import KalmanFilterXYAH, xyah_to_xyxy, xyxy_to_xyah
 
 BBox = tuple[int, int, int, int]
 TrackStatus = Literal["active", "lost", "removed"]
-
-
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,8 +67,6 @@ def _assign(
     config: VehicleTrackingConfig,
     cost_limit: float,
 ) -> tuple[list[tuple[int, int]], list[int], list[int]]:
-    """Hungarian assignment with explicit unmatched options and a cost gate."""
-
     if not tracks or not detections:
         return [], list(range(len(tracks))), list(range(len(detections)))
     costs = np.full((len(tracks), len(detections)), np.inf, dtype=np.float64)
@@ -93,7 +87,6 @@ def _assign(
                 cost += config.class_mismatch_penalty
             costs[row, column] = cost
 
-    # A pair that fails the gate cannot displace a feasible match.
     row_count, column_count = costs.shape
     invalid = 1_000_000.0
     augmented = np.full((row_count + column_count, row_count + column_count), invalid)
@@ -118,8 +111,6 @@ def _assign(
 
 
 class VehicleTracker:
-    """Keep IDs through short gaps; weak detections only update existing IDs."""
-
     def __init__(
         self,
         *,
@@ -173,7 +164,6 @@ class VehicleTracker:
 
     @property
     def reidentified_count(self) -> int:
-        """Compatibility: count motion based LOST -> ACTIVE reactivations."""
         return self.counters["tracks_reactivated"]
 
     @property
@@ -237,8 +227,6 @@ class VehicleTracker:
     def _remove_duplicate_tracks(
         self, assigned: dict[int, tuple[_Track, bool]], frame_index: int
     ) -> int:
-        """Only remove active tracks whose observed boxes coincide repeatedly."""
-
         visible = sorted(assigned.items(), key=lambda item: item[1][0].track_id)
         current_streaks: dict[tuple[int, int], int] = {}
         removed: set[int] = set()
@@ -282,8 +270,6 @@ class VehicleTracker:
         frame_width: int | None = None,
         frame_height: int | None = None,
     ) -> tuple[TrackedVehicle, ...]:
-        """Advance one frame: None means no detector run; () means no matches."""
-
         if frame_index <= self._last_frame:
             raise ValueError("frame_index must increase")
         self._last_frame = frame_index
@@ -361,7 +347,7 @@ class VehicleTracker:
                 self.counters["tracks_removed"] += 1
                 frame_stats["tracks_removed"] += 1
 
-        confirm_confidence = float(config.confirm_confidence)  # type: ignore[arg-type]
+        confirm_confidence = float(config.confirm_confidence)
         remaining_high_indices = [high_indices[column] for column in unmatched_high]
         remaining_high = [current[index] for index in remaining_high_indices]
         tentative_matches, _, unmatched_after_tentative = _assign(
@@ -395,8 +381,6 @@ class VehicleTracker:
             detection = current[index]
             if detection.confidence < config.new_track_confidence:
                 continue
-            # A second high box over an already visible car must not create
-            # a duplicate ID. Geometrically distinct neighbours remain free.
             if any(
                 bbox_iou(detection.bbox, item[0].detection.bbox) >= config.duplicate_iou_threshold
                 for item in assigned.values()
@@ -452,8 +436,6 @@ class VehicleTracker:
         *,
         frame_index: int,
     ) -> tuple[TrackedVehicle, ...]:
-        """Compatibility wrapper for measured frames; signatures are ignored."""
-
         if signatures is not None and len(signatures) != len(detections):
             raise ValueError("signatures must have one item per detection")
         return self.advance(detections, frame_index=frame_index)
@@ -465,8 +447,6 @@ class VehicleTracker:
         frame_width: int | None = None,
         frame_height: int | None = None,
     ) -> VehicleDetection | None:
-        """Build a detection view from the current Kalman prediction."""
-
         predicted = track.predicted_bbox or track.detection.bbox
         x1, y1, x2, y2 = (int(round(value)) for value in predicted)
         if frame_width is not None:
@@ -487,9 +467,6 @@ class VehicleTracker:
     def _predict_only_frame(
         self, frame_index: int, frame_width: int | None, frame_height: int | None,
     ) -> tuple[TrackedVehicle, ...]:
-        """Expose predicted boxes without treating a skipped frame as a miss."""
-
-        # A previously lost track still ages out on elapsed video time.
         removed_on_skip = 0
         for track in tuple(self._tracks.values()):
             if track.status != "lost":
@@ -556,8 +533,6 @@ class VehicleTracker:
         frame_width: int | None = None,
         frame_height: int | None = None,
     ) -> tuple[TrackedVehicle, ...]:
-        """Compatibility wrapper for a frame where detection was skipped."""
-
         return self.advance(
             None, frame_index=frame_index,
             frame_width=frame_width, frame_height=frame_height,

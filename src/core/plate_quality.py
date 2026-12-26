@@ -1,5 +1,3 @@
-"""Explainable plate crop quality scoring for image and video plates."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -11,8 +9,6 @@ import numpy as np
 
 @dataclass(frozen=True, slots=True)
 class PlateQualityConfig:
-    """Starting constants for ranking crops; they are not trained thresholds."""
-
     confidence_weight: float = 0.30
     sharpness_weight: float = 0.40
     size_weight: float = 0.20
@@ -53,8 +49,6 @@ class PlateQualityConfig:
 
 @dataclass(frozen=True, slots=True)
 class VideoPlateQualityConfig(PlateQualityConfig):
-    """Night- and angle-aware quality scoring on original video crop pixels."""
-
     sharpness_mode: Literal["normalized", "original"] = "original"
     night_illumination_normalize: bool = True
     reference_plate_white_p90: float = 135.0
@@ -93,12 +87,6 @@ def crop_plate_from_frame(
     frame: np.ndarray,
     bbox: tuple[int, int, int, int],
 ) -> np.ndarray | None:
-    """Return an exact, copied global-bbox crop, or ``None`` when invalid.
-
-    Bboxes outside the original image are invalid instead of silently changing
-    the detector geometry. No padding or model-resized pixels are introduced.
-    """
-
     if not isinstance(frame, np.ndarray) or frame.ndim != 3 or frame.shape[2] != 3:
         return None
     height, width = frame.shape[:2]
@@ -116,8 +104,6 @@ def crop_plate_from_frame(
 
 
 def _frontal_aspect_score(aspect_ratio: float, min_aspect: float) -> float:
-    """Penalize non-frontal vertical slivers (< min_aspect) and extreme strips."""
-
     if aspect_ratio < min_aspect:
         return float(np.clip(aspect_ratio / min_aspect, 0.0, 1.0) ** 2)
     if aspect_ratio <= 5.20:
@@ -130,8 +116,6 @@ def score_plate_quality(
     plate_confidence: float,
     config: PlateQualityConfig | None = None,
 ) -> PlateQualityMetrics:
-    """Score one original-frame BGR crop using deterministic features."""
-
     config = config or PlateQualityConfig()
     if (
         not isinstance(plate_crop, np.ndarray)
@@ -164,8 +148,6 @@ def score_plate_quality(
         denoised = cv2.GaussianBlur(gray, (3, 3), 0)
         p5, p95 = np.percentile(denoised, (5.0, 95.0))
         contrast_span = float(p95 - p5)
-        # Compensate ONLY true low illumination (dim plate background p95 < 135),
-        # leaving well-lit plates untouched so motion-blurred frames never gain score.
         illum_gain = float(
             np.clip(
                 config.reference_plate_white_p90 / max(45.0, float(p95)),

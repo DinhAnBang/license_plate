@@ -1,14 +1,3 @@
-"""V5.1 MicroCharNet OCR for retained V4 plate crops.
-
-MicroCharNet is a character detector, not a CTC recognizer.  The preferred
-ONNX contract is the exported end-to-end/one-to-one output ``[1, K, 6]`` with
-``[x1, y1, x2, y2, confidence, class_id]`` rows.  A raw Ultralytics Detect
-output ``[1, 4 + classes, N]`` remains supported as a compatibility fallback.
-
-This module deliberately does not perform temporal fusion or Vietnamese plate
-post-processing.
-"""
-
 from __future__ import annotations
 
 import ast
@@ -27,14 +16,6 @@ from .onnx_utils import create_onnx_session, default_providers
 
 @dataclass(frozen=True, slots=True)
 class OCRResult:
-    """Raw OCR result for one crop.
-
-    ``confidence`` is the arithmetic mean of the selected character detection
-    confidences.  It is not a temporal or plate-format confidence.  For raw
-    fallback output the detections are measured after class-agnostic NMS; for
-    end-to-end output they are the model's processed rows.
-    """
-
     text: str
     confidence: float
     char_confidences: tuple[float, ...] | None = None
@@ -60,8 +41,6 @@ class OCRResult:
 
 @dataclass(frozen=True, slots=True)
 class OCRCharacter:
-    """One decoded detector character used for debug/contact-sheet output."""
-
     char: str
     class_id: int
     confidence: float
@@ -78,20 +57,18 @@ class OCRTiming:
 
 
 class OCRModelError(RuntimeError):
-    """Base error for a model that cannot be safely decoded."""
+    pass
 
 
 class CharacterMappingError(OCRModelError):
-    """Raised when ONNX does not expose a trustworthy class mapping."""
+    pass
 
 
 class UnsupportedOCRModelError(OCRModelError):
-    """Raised when the output is not the inspected detector architecture."""
+    pass
 
 
 class OutputFormat(str, Enum):
-    """Supported MicroCharNet ONNX output contracts."""
-
     END2END = "end2end"
     RAW = "raw"
 
@@ -125,8 +102,6 @@ class _RawCharacter:
 
 
 def _parse_names_metadata(raw_names: str | None) -> tuple[str, ...]:
-    """Parse Ultralytics ``names`` metadata without inventing an alphabet."""
-
     if not raw_names:
         raise CharacterMappingError(
             "Model output đã xác định nhưng chưa tìm được character mapping. "
@@ -190,13 +165,6 @@ def _iou(box: Sequence[float], boxes: np.ndarray) -> np.ndarray:
 def _class_agnostic_nms(
     detections: Sequence[_RawCharacter], iou_threshold: float
 ) -> list[_RawCharacter]:
-    """Suppress duplicate physical character locations regardless of class.
-
-    A detector location represents one physical glyph.  If the raw head gives
-    that location two class hypotheses (for example ``6`` and ``s``), keeping
-    both would manufacture an extra character during string assembly.
-    """
-
     remaining = sorted(detections, key=lambda item: item.confidence, reverse=True)
     kept: list[_RawCharacter] = []
     while remaining:
@@ -218,12 +186,6 @@ def _group_and_sort_characters(
     detections: Sequence[OCRCharacter],
     trace_out: dict[str, object] | None = None,
 ) -> list[list[OCRCharacter]]:
-    """Order detected characters and separate a genuine second row.
-
-    This is geometry required by a detector-style OCR output.  It is not
-    Vietnamese plate validation and does not modify any character.
-    """
-
     if not detections:
         if trace_out is not None:
             trace_out.update({"row_count": 0, "split_index": None, "candidates": []})
@@ -250,10 +212,6 @@ def _group_and_sort_characters(
     origin_x = float(np.mean(centers_x))
     origin_y = float(np.mean(centers_y))
 
-    # Search skew angles in [-35, +35] deg so tilted handheld/scooter plates do
-    # not mix upper- and lower-row characters when projected onto vertical Y.
-    # Require horizontal u-overlap between the two candidate rows so a tilted
-    # single-line plate is never split into left/right halves.
     candidate_angles = (
         0.0, -4.0, 4.0, -8.0, 8.0, -12.0, 12.0, -16.0, 16.0,
         -20.0, 20.0, -24.0, 24.0, -28.0, 28.0, -32.0, 32.0, -35.0, 35.0,
@@ -368,8 +326,6 @@ def _as_int_bbox(
 
 
 class MicroCharNetOCR:
-    """Load MicroCharNet once and decode its actual detector output."""
-
     session_init_count = 0
 
     def __init__(
@@ -462,17 +418,12 @@ class MicroCharNetOCR:
         return providers
 
     def _detect_output_format(self) -> OutputFormat:
-        """Detect the decoder contract from the real ONNX output shape."""
-
         if len(self.output_shape) != 3 or self.output_shape[0] != 1:
             raise UnsupportedOCRModelError(
                 "Expected one batched 3D OCR output, found "
                 f"{self.output_shape}"
             )
 
-        # Ultralytics end-to-end Detect postprocess emits [batch, K, 6]:
-        # xyxy, confidence, class index. K is model-defined and must not be
-        # hardcoded by the application.
         if self.output_shape[2] == 6:
             if _dimension_as_int(self.output_shape[1]) is None:
                 raise UnsupportedOCRModelError(
@@ -495,8 +446,6 @@ class MicroCharNetOCR:
 
     @property
     def session_creation_count(self) -> int:
-        """Per-instance diagnostic required by the V5 contract."""
-
         return self.session_init_count
 
     @property
@@ -576,8 +525,6 @@ class MicroCharNetOCR:
         }
 
     def preprocess_plate(self, crop: np.ndarray) -> tuple[np.ndarray, _Transform]:
-        """Apply the verified MicroCharNet input transform to one BGR crop."""
-
         if not isinstance(crop, np.ndarray):
             raise TypeError("plate crop must be a NumPy array")
         if crop.ndim != 3 or crop.shape[2] != 3:
@@ -662,8 +609,6 @@ class MicroCharNetOCR:
         output_shape: Sequence[int],
         trace_out: dict[str, object] | None = None,
     ) -> tuple[OCRResult, tuple[OCRCharacter, ...]]:
-        """Sort decoded characters and build the common result object."""
-
         sort_trace: dict[str, object] | None = {} if trace_out is not None else None
         lines = _group_and_sort_characters(characters, sort_trace)
         if trace_out is not None:
@@ -695,16 +640,6 @@ class MicroCharNetOCR:
         self, output: np.ndarray, transform: _Transform,
         trace_out: dict[str, object] | None = None,
     ) -> tuple[OCRResult, tuple[OCRCharacter, ...]]:
-        """Decode processed rows and suppress duplicate glyph hypotheses.
-
-        End-to-end detector exports may already contain graph-level NMS, but
-        that NMS can be class-aware.  A single physical glyph can therefore
-        survive as several classes at the same location (for example ``C``
-        and ``0``), which would manufacture extra characters in the assembled
-        plate.  Apply the same class-agnostic source-space NMS used by the raw
-        decoder before converting boxes to integer debug coordinates.
-        """
-
         output = np.asarray(output)
         if output.ndim != 3 or output.shape[0] != 1 or output.shape[2] != 6:
             raise UnsupportedOCRModelError(
@@ -860,8 +795,6 @@ class MicroCharNetOCR:
         self, output: np.ndarray, transform: _Transform,
         trace_out: dict[str, object] | None = None,
     ) -> tuple[OCRResult, tuple[OCRCharacter, ...]]:
-        """Decode raw ``xywh + class probabilities`` with class-agnostic NMS."""
-
         output = np.asarray(output)
         if (
             output.ndim != 3
@@ -995,8 +928,6 @@ class MicroCharNetOCR:
         return result, ordered
 
     def recognize(self, crop: np.ndarray) -> OCRResult:
-        """Run one independent OCR inference on one retained plate crop."""
-
         started = time.perf_counter()
         preprocess_started = time.perf_counter()
         tensor, transform = self.preprocess_plate(crop)
@@ -1028,8 +959,6 @@ class MicroCharNetOCR:
         self, crop: np.ndarray,
         trace_out: dict[str, object] | None = None,
     ) -> tuple[OCRResult, tuple[OCRCharacter, ...], OCRTiming]:
-        """Return character boxes for debug rendering without changing OCR text."""
-
         started = time.perf_counter()
         preprocess_started = time.perf_counter()
         tensor, transform = self.preprocess_plate(crop)

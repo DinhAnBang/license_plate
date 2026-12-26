@@ -1,10 +1,3 @@
-"""Video input boundary for the rebuilt video pipeline.
-
-This module deliberately knows nothing about vehicles, tracking, plates or
-OCR. It only validates the source and exposes decoded frames with stable
-indices and timestamps.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -36,8 +29,6 @@ class VideoFrame:
 
 
 class VideoReader:
-    """Decode one video sequentially without applying any ALPR logic."""
-
     def __init__(self, source: str | Path) -> None:
         self.source = Path(source)
         self._capture: cv2.VideoCapture | None = None

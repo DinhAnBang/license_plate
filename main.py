@@ -1,5 +1,3 @@
-"""Run the ONNX ALPR pipeline and keep accepting image/video requests."""
-
 from __future__ import annotations
 
 import argparse
@@ -52,8 +50,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def _application_directory() -> Path:
-    """Return the directory containing the executable, or the source app."""
-
     return application_directory()
 
 
@@ -64,8 +60,6 @@ def _release_paths(source: Path) -> tuple[Path, Path]:
 
 
 def _development_output_path(output: Path | None) -> Path | None:
-    """Keep one CLI input's JSON and media artifacts in one named bundle."""
-
     if output is None or output.suffix.lower() != ".json":
         return output
     return output.parent / output.stem / output.name
@@ -152,11 +146,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"JSON: {result['output_path']}", file=sys.stderr)
         if "annotated_path" in result:
             print(f"Annotated: {result['annotated_path']}", file=sys.stderr)
-        # Keep the loaded model sessions for requests sent after this input.
-        # Closing stdin still ends a command-line run after its first file.
         from src.engine import run_input_stream
         return run_input_stream(device=args.device, pipeline=pipeline)
-    except Exception as exc:  # ONNX/OpenCV errors should still be user readable
+    except Exception as exc:
         if args.debug:
             traceback.print_exc()
         else:

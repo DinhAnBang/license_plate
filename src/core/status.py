@@ -1,5 +1,3 @@
-"""Common missing-evidence status, used before mode-specific status rules."""
-
 from __future__ import annotations
 
 

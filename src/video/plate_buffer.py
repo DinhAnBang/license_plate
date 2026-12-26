@@ -1,5 +1,3 @@
-"""Rebuildable Top-K evidence buffer for tracked video vehicles."""
-
 from __future__ import annotations
 
 from bisect import bisect_right
@@ -12,8 +10,6 @@ from ..config import VideoPlateBufferConfig
 from ..core.plate_quality import VideoPlateQualityMetrics
 if TYPE_CHECKING:
     from .plate_stage import VideoPlateCandidate
-
-
 
 
 _RELEASED_CROP = np.zeros((1, 1, 3), dtype=np.uint8)
@@ -37,8 +33,6 @@ class VideoBufferedPlate:
 
 
 def _without_crop(item: VideoBufferedPlate) -> VideoBufferedPlate:
-    """Keep candidate and quality diagnostics while releasing unused pixels."""
-
     lightweight = object.__new__(VideoBufferedPlate)
     object.__setattr__(lightweight, "candidate", item.candidate)
     object.__setattr__(lightweight, "quality", item.quality)
@@ -47,8 +41,6 @@ def _without_crop(item: VideoBufferedPlate) -> VideoBufferedPlate:
 
 
 class VideoPlateBuffer:
-    """Keep per-track evidence lazily and select Top-K crops with Tier-2 rescue."""
-
     def __init__(self, config: VideoPlateBufferConfig | None = None) -> None:
         self.config = config or VideoPlateBufferConfig()
         self._all: dict[int, list[VideoBufferedPlate]] = {}
@@ -119,8 +111,6 @@ class VideoPlateBuffer:
         k_max: int,
         frame_gap: int,
     ) -> tuple[VideoBufferedPlate, ...]:
-        """Weighted interval scheduling with a K limit."""
-
         if not pool or k_max < 1:
             return ()
         items = sorted(

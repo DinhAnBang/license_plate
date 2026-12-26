@@ -1,5 +1,3 @@
-"""Read each retained video plate crop once with the production OCR engine."""
-
 from __future__ import annotations
 
 import logging
@@ -31,7 +29,7 @@ def _recognize_one_crop(
     crop = item.crop if crop_override is None else crop_override
     try:
         result = ocr.recognize(crop)
-    except Exception as exc:  # noqa: BLE001 - isolate one bad crop
+    except Exception as exc:
         LOGGER.error(
             "Video OCR failed: track_id=%s rank=%s frame=%s: %s",
             track_id,
@@ -40,7 +38,7 @@ def _recognize_one_crop(
             exc,
         )
         if hasattr(ocr, "_counters"):
-            ocr._counters.failure_count += 1  # type: ignore[attr-defined]
+            ocr._counters.failure_count += 1
         return OCRFusionCandidate(
             track_id=track_id,
             frame_index=item.candidate.frame_index,
@@ -85,8 +83,6 @@ def rescue_track_with_rectification(
     vehicle_class_name: str,
     config: PipelineConfig,
 ) -> FusedOCRResult | None:
-    """Retry OCR with perspective rectification only when raw fusion is invalid."""
-
     if not selected_items:
         return None
     by_rank = {candidate.rank: candidate for candidate in existing_candidates}
@@ -95,7 +91,7 @@ def rescue_track_with_rectification(
     for rank, item in enumerate(selected_items, start=1):
         try:
             rect = rectify_plate_crop(item.crop, item.candidate.plate_class_name)
-        except Exception:  # noqa: BLE001 - keep existing crop on rectification failure
+        except Exception:
             rect = None
         if rect is not None and rect.applied:
             any_rectified = True

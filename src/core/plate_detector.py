@@ -1,5 +1,3 @@
-"""ONNX plate detection and vehicle-ROI coordinate helpers for V3."""
-
 from __future__ import annotations
 
 import ast
@@ -23,7 +21,6 @@ _LAYOUT_NAMES = {
 
 
 def _plate_classes(raw_names: str | None) -> dict[int, str]:
-    """Read model class IDs and retain the existing public layout names."""
     try:
         names = ast.literal_eval(raw_names) if raw_names else None
         if isinstance(names, dict):
@@ -40,8 +37,6 @@ def _plate_classes(raw_names: str | None) -> dict[int, str]:
 
 @dataclass(frozen=True, slots=True)
 class PlateDetection:
-    """One plate candidate in local vehicle-ROI coordinates."""
-
     class_id: int
     class_name: str
     confidence: float
@@ -58,8 +53,6 @@ class _LetterboxInfo:
 
 
 class PlateDetector:
-    """Detect Vietnamese square/long plates inside a BGR vehicle ROI."""
-
     def __init__(
         self,
         model_path: str | Path = "models/plate/vnlp_yolo26n_best.onnx",
@@ -133,8 +126,6 @@ class PlateDetector:
         if self.input_info.type != "tensor(float)":
             raise ValueError(f"Expected float32 input, got {self.input_info.type}")
         shape = self.output_info.shape
-        # New end-to-end export: [1, K, 6] = xyxy, confidence, class ID.
-        # The archived raw export: [1, 6, N] = xywh + two class scores.
         if len(shape) != 3 or shape[0] != 1:
             raise ValueError(f"Unsupported plate model output shape: {shape}")
         if shape[2] == 6:
@@ -207,8 +198,6 @@ class PlateDetector:
         )
 
     def detect(self, vehicle_roi: np.ndarray) -> list[PlateDetection]:
-        """Return all post-NMS plates in local vehicle-ROI coordinates."""
-
         processing_started = time.perf_counter()
         tensor, letterbox = self._preprocess(vehicle_roi)
         inference_started = time.perf_counter()

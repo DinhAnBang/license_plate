@@ -1,5 +1,3 @@
-"""Conservative Vietnamese plate display suggestions for fused raw OCR."""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -15,9 +13,6 @@ _LETTER_TO_DIGIT = {
     letter: digit for digit, letters in _DIGIT_TO_LETTERS.items() for letter in letters
 }
 
-# Current domestic locality codes from Appendix 02 of Circular 51/2025/TT-BCA.
-# Existing plates keep their issued code, so the list intentionally contains
-# all codes published in the appendix rather than only one code per locality.
 _LOCALITY_CODES = frozenset({
     "11", "12", "14", "15", "16", "17", "18", "19", "20", "21",
     "22", "23", "24", "25", "26", "27", "28", "29", "30", "31",
@@ -81,13 +76,6 @@ class VietnamPlateResult:
 
 
 def preferred_family_for_vehicle_class(vehicle_class_name: str) -> str | None:
-    """Return a format preference from the detector's vehicle class.
-
-    The OCR text alone cannot distinguish some valid seven/eight-character
-    layouts.  The vehicle detector already gives us useful context, so use it
-    only as a tie-breaker; it never makes an invalid OCR string valid.
-    """
-
     if not isinstance(vehicle_class_name, str):
         raise TypeError("vehicle_class_name must be str")
     if vehicle_class_name == "motorcycle":
@@ -100,8 +88,6 @@ def preferred_family_for_vehicle_class(vehicle_class_name: str) -> str | None:
 def has_vehicle_plate_family_mismatch(
     vehicle_class_name: str, format_family: str | None,
 ) -> bool:
-    """Return True when a known vehicle class conflicts with the plate family."""
-
     preferred_family = preferred_family_for_vehicle_class(vehicle_class_name)
     return (
         preferred_family is not None
@@ -111,8 +97,6 @@ def has_vehicle_plate_family_mismatch(
 
 
 def _validate_common_format(text: str, family: str) -> tuple[bool, str | None]:
-    """Validate a normalized domestic common plate without guessing characters."""
-
     if len(text) < 2 or not text[:2].isdigit():
         return False, "invalid_locality_prefix"
     if text[:2] not in _LOCALITY_CODES:
@@ -134,8 +118,6 @@ def _validate_common_format(text: str, family: str) -> tuple[bool, str | None]:
     if not serial or serial[0] not in _SERIAL_LETTERS:
         return False, "invalid_serial"
     if family == "motorbike_common" and len(serial) == 2:
-        # A digit in the second serial position is retained for older plates
-        # such as 81B1-989.45; current civilian series also use two letters.
         if serial[1] not in _SERIAL_LETTERS and serial[1] not in "0123456789":
             return False, "invalid_serial"
     if not registration_number.isdigit():
@@ -154,7 +136,6 @@ def _expect(char: str, expectation: str) -> tuple[str, str | None] | None:
     if char in "ABCDEFGHIJKLMNOPQRSTUVWXYZ":
         return char, None
     letters = _DIGIT_TO_LETTERS.get(char)
-    # 1 could be I or L. Do not make an arbitrary choice at a letter position.
     return (letters[0], "letter_expected") if letters is not None and len(letters) == 1 else None
 
 
@@ -170,12 +151,6 @@ def postprocess_vietnam_plate(
     char_confidences: Sequence[float] | None = None,
     preferred_family: str | None = None,
 ) -> VietnamPlateResult:
-    """Suggest a known family using only position compatible OCR confusions.
-
-    Unknown formats and excessive corrections keep the normalized source text.
-    The original OCR fusion confidence is carried through without promotion.
-    """
-
     if not isinstance(raw_text, str):
         raise TypeError("raw_text must be str")
     if not isfinite(fusion_confidence) or not 0.0 <= fusion_confidence <= 1.0:

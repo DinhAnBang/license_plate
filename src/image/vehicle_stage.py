@@ -1,5 +1,3 @@
-"""Vehicle detection adapter for still-image execution."""
-
 from __future__ import annotations
 
 import numpy as np
